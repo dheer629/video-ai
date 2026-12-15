@@ -138,10 +138,20 @@ class Core:
                 raise RuntimeError("No API key for %s - open Settings and add one (or sign in)." % p["id"])
             if budget is not None:
                 budget.check()
-            r = ai.chat(p, net, system, messages, on_delta, stop, on_reason=on_reason, limiter=limiter, tries=4,
+            out_chars = [0]
+
+            def counting(t):
+                out_chars[0] += len(t)
+                on_delta(t)
+            r = ai.chat(p, net, system, messages, counting, stop, on_reason=on_reason, limiter=limiter, tries=4,
                         max_wait=30, reasoning_fallback=False)
             if budget is not None:
-                budget.add(r.get("usage") or {})
+                u = dict(r.get("usage") or {})
+                if not (u.get("prompt_tokens") or u.get("input_tokens") or u.get("cost")):
+                    # provider sent no usage: estimate (~4 characters per token) so the budget still applies
+                    u = {"prompt_tokens": (len(system) + len(json.dumps(messages, default=str))) // 4,
+                         "completion_tokens": out_chars[0] // 4 + 1, "estimated": True}
+                budget.add(u)
             return r
         call.model = p["model"]  # type: ignore[attr-defined]
         return call
