@@ -13,7 +13,7 @@ STYLES = {
                       "text": {"size": 64, "fg": "#FFFFFF", "bg": "#000000AA", "pos": "lower", "weight": 600},
                       "crop": "contain_wide"},
     "product_promo": {"color": {"saturation": 1.10, "contrast": 1.06, "brightness": 0.0}, "transition": 5,
-                      "text": {"size": 72, "fg": "#FFFFFF", "bg": "#E4572ECC", "pos": "lower", "weight": 800},
+                      "text": {"size": 72, "fg": "#FFFFFF", "bg": "#9C2F17E6", "pos": "lower", "weight": 800},
                       "crop": "cover"},
     "daily_briefing": {"color": {"saturation": 1.0, "contrast": 1.0, "brightness": 0.0}, "transition": 6,
                        "text": {"size": 58, "fg": "#FFFFFF", "bg": "#1F2A44DD", "pos": "lower", "weight": 600},

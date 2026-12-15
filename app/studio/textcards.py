@@ -86,28 +86,37 @@ def render_text(text: str, style: Dict[str, Any], w: int, h: int, out: str, guid
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
     p.setRenderHint(QPainter.TextAntialiasing)
-    size = int(style.get("size", 64) * (w / 1080.0))
-    font = QFont()
-    font.setFamilies(FAMILIES)
-    font.setPixelSize(max(12, size))
-    font.setWeight(QFont.Weight(int(style.get("weight", 600))))
-    p.setFont(font)
-    fm = QFontMetricsF(font)
+    base_size = int(style.get("size", 64) * (w / 1080.0))
     box_w = w - l - r
-    opt = QTextOption(Qt.AlignHCenter)
-    opt.setWrapMode(QTextOption.WordWrap)
-    pad = size * 0.45
-    br = fm.boundingRect(QRectF(0, 0, box_w - 2 * pad, 10 * h), int(Qt.AlignHCenter | Qt.TextWordWrap), text)
-    bw, bh = min(box_w, br.width() + 2 * pad), br.height() + 2 * pad
-    pos = style.get("pos", "lower")
-    y = {"top": t, "center": (h - bh) / 2, "lower": h - b - bh}.get(pos, h - b - bh)
-    x = (w - bw) / 2
+    flags = int(Qt.AlignHCenter | Qt.TextWordWrap)
     warnings = []
     miss = missing_glyphs(text)
     if miss:
         warnings.append("no font can draw %s in \"%s\"" % (" ".join(miss), text[:40]))
-    if bh > h - t - b or br.width() > box_w - 2 * pad + 1:
+    # shrink to fit: long words (URLs, numbers) or many lines reduce the size, down to 55 %
+    size = base_size
+    while True:
+        font = QFont()
+        font.setFamilies(FAMILIES)
+        font.setPixelSize(max(12, size))
+        font.setWeight(QFont.Weight(int(style.get("weight", 600))))
+        fm = QFontMetricsF(font)
+        pad = size * 0.45
+        inner = box_w - 2 * pad
+        br = fm.boundingRect(QRectF(0, 0, inner, 10 * h), flags, text)
+        fits = br.width() <= inner + 0.5 and br.height() + 2 * pad <= h - t - b
+        if fits or size <= base_size * 0.55:
+            break
+        size = int(size * 0.94)
+    if not fits:
         warnings.append("text does not fit the safe area: \"%s\"" % text[:40])
+    elif size < base_size:
+        warnings.append("text reduced to %d%% to fit: \"%s\"" % (round(100 * size / base_size), text[:40]))
+    p.setFont(font)
+    bw, bh = min(box_w, br.width() + 2 * pad), br.height() + 2 * pad
+    pos = style.get("pos", "lower")
+    y = {"top": t, "center": (h - bh) / 2, "lower": h - b - bh}.get(pos, h - b - bh)
+    x = (w - bw) / 2
     bg = style.get("bg", "#000000AA")
     if bg:
         p.setPen(Qt.NoPen)
@@ -115,7 +124,8 @@ def render_text(text: str, style: Dict[str, Any], w: int, h: int, out: str, guid
         p.drawRoundedRect(QRectF(x, y, bw, bh), size * 0.25, size * 0.25)
     fg = style.get("fg", "#FFFFFF")
     p.setPen(_color(fg))
-    p.drawText(QRectF(x + pad, y + pad, bw - 2 * pad, bh - 2 * pad), int(Qt.AlignHCenter | Qt.TextWordWrap), text)
+    # draw with the SAME wrap width it was measured with (centred), so lines can never re-wrap or clip
+    p.drawText(QRectF((w - inner) / 2, y + pad, inner, bh - 2 * pad + size), flags | int(Qt.TextDontClip), text)
     p.end()
     # contrast against the box (box alpha >= 0xAA is treated as opaque enough; otherwise assume worst case)
     if bg and len(bg.lstrip("#")) in (6, 8):

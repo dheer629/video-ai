@@ -215,3 +215,18 @@ def test_text_layers_have_glyphs_for_english_hindi_and_symbols(tmp_path):
         w = textcards.render_text(t, {"size": 64}, 1080, 1920, str(tmp_path / ("t%d.png" % n)))
         assert not [x for x in w if "no font" in x], w
     assert textcards.missing_glyphs("a\U0010FFFD") == ["\U0010FFFD"]     # a code point no font has is reported
+
+
+def test_long_words_shrink_and_wrapping_never_drops_words(tmp_path):
+    from studio import textcards
+    w = textcards.render_text("Order online\nkumbharceramicshandmadepotterystudio.example", {"size": 72}, 1080, 1920,
+                              str(tmp_path / "u.png"))
+    assert any("reduced" in x for x in w) and not any("does not fit" in x for x in w), w
+    w2 = textcards.render_text("Holds 350 ml", {"size": 72, "weight": 800}, 1080, 1920, str(tmp_path / "m.png"))
+    assert not w2, w2
+
+
+def test_template_text_styles_meet_aaa_contrast():
+    from studio import textcards
+    for name, st in templates.STYLES.items():
+        assert textcards.contrast(st["text"]["fg"], st["text"]["bg"][:7]) >= 7.0, name

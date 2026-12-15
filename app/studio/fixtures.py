@@ -94,7 +94,7 @@ def make_property(root: str) -> Dict[str, Any]:
                    "aevalsrc='0.15*(sin(2*PI*220*t)+0.6*sin(2*PI*277.18*t)+0.5*sin(2*PI*329.63*t))"
                    "*(0.6+0.4*sin(2*PI*0.5*t))':d=34:s=48000", "-ac", "2", music])
     logo = os.path.join(d, "logo.png")
-    textcards.render_text("Sahyadri Homes", {"size": 230, "fg": "#FFFFFF", "bg": "#F2A541FF", "pos": "center"},
+    textcards.render_text("Sahyadri Homes", {"size": 110, "fg": "#FFFFFF", "bg": "#F2A541FF", "pos": "center"},
                           900, 300, logo, guide="none")
     return {"dir": d, "files": files, "music": music, "logo": logo, "facts": dict(PROPERTY_FACTS),
             "brand": dict(PROPERTY_BRAND, logo=logo)}
@@ -109,7 +109,7 @@ def make_retail(root: str) -> Dict[str, Any]:
         _clip(p, label, size, color, "pink", dur=5.0)
         files.append({"path": p, "label": label, "role": role})
     logo = os.path.join(d, "logo.png")
-    textcards.render_text("Kumbhar Ceramics", {"size": 210, "fg": "#FFFFFF", "bg": "#E4572EFF", "pos": "center"},
+    textcards.render_text("Kumbhar Ceramics", {"size": 100, "fg": "#FFFFFF", "bg": "#E4572EFF", "pos": "center"},
                           900, 300, logo, guide="none")
     return {"dir": d, "files": files, "music": None, "logo": logo, "facts": dict(RETAIL_FACTS),
             "brand": dict(RETAIL_BRAND, logo=logo)}
