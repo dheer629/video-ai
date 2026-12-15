@@ -16,7 +16,29 @@ The Studio specification (owner's brief, 15 Dec 2026) **replaces any earlier web
 | D1 | AI location | All AI inference local; no cloud fallback; nothing sent to an online AI service | Cloud providers for LLM, video/voice/music generation | **Studio is local-only.** Cloud LLM providers stay only in the Desktop Agent, which is a separate mode with its own network indicator. Cloud generative video is dropped from the Studio. |
 | D2 | UI toolkit | PySide6 / Qt Widgets; no required localhost HTTP service | pywebview + loopback HTTP | **Studio in PySide6.** The Desktop Agent's command bar moves to Qt in phase S1, so one toolkit and no localhost server. |
 | D3 | Executables | VideoStudioSetup.exe, VideoStudio.exe, VideoStudioWorker.exe | one video-ai.exe | Spec names. The Desktop Agent ships as a mode of VideoStudio.exe. |
-| D4 | Video sources | Read articles; reading grants **no** right to reuse their photos/video | License-aware crawler of CC/PD video | Both: article text as *evidence* only; visuals only from brand footage, rights-cleared libraries (CC/PD with attribution) or generated text cards. |
+| D4 | Video sources | Read articles; reading grants **no** right to reuse their photos/video | License-aware crawler of CC/PD video | **Owner decision (15 Dec): reuse videos from the internet wherever the source permits reuse.** See D4 below the table. |
+| D5 | New videos from a prompt | Not in spec (local-only AI) | Cloud video generation | **Owner decision (15 Dec): yes.** See D5 below the table. |
+
+**D4. Reusing internet video**
+- The crawler finds videos on sources whose license allows reuse and downloads the original file:
+  - Creative Commons and public domain (Wikimedia Commons, Internet Archive, NASA)
+  - Pexels and Pixabay under their own licenses
+  - the owner's own sites and channels
+  - sources with written permission recorded in the brand
+- Every clip carries its license, author and URL. Credits are added to the video's closing card and the published copy automatically.
+- Each clip's license decides what the app allows:
+  - no-derivatives licenses: used unedited or not at all
+  - non-commercial licenses: blocked for ad campaigns
+  - share-alike licenses: the export is flagged to carry the same license
+- Sources whose terms don't permit reuse (news sites, YouTube and similar platforms) are cited by link and text only. Their video is not downloaded.
+
+**D5. Making new videos from a prompt**
+- **Local first:** open video models (e.g. LTX-Video, Wan 2.x) run on the PC when the GPU and memory are enough. The model manager shows the requirements, and generation runs as a normal queue job.
+- **Optional cloud generation:** Gemini/Veo family, Runway, Kling, Luma, MiniMax, Seedance, fal or Replicate.
+  - It is an owner-approved exception to "local-only AI": off by default, enabled per brand, and shown in the network indicator and activity log.
+  - Only the prompt and any reference image the user picks are sent. Raw footage and projects never leave the PC.
+  - The cost is shown before each job.
+- **Labelling:** generated clips are marked as AI-generated in the project, and a configurable on-screen or caption label is added where a destination or law requires it (e.g. EU AI Act Article 50, platform AI-content labels).
 
 ---
 
@@ -288,7 +310,7 @@ The Studio specification (owner's brief, 15 Dec 2026) **replaces any earlier web
   - a fact table, with **every script sentence linked to evidence**
   - numbers, dates, units and qualifiers preserved; conflicts flagged for editing
   - rule-based numeric checks alongside model-output validation, described accurately; human review always available
-- **Visuals:** brand footage, rights-cleared images (including CC/PD libraries such as Wikimedia Commons, Internet Archive and NASA, with attribution kept) or generated text cards.
+- **Visuals:** brand footage, internet video and images whose license permits reuse (D4, with credits), prompt-generated clips (D5, labelled) or generated text cards.
   - Stock visuals that could be mistaken for the real event or property are labelled.
   - Compact source names appear on screen, and URLs go in the local report and the published copy.
 - **No news / failures:**
@@ -476,6 +498,8 @@ Carried over from the earlier plan, now **local only** (decision D1):
 | S4 | Background worker, Task Scheduler integration, recovery behavior |
 | S5 | WordPress, custom-site/SFTP and Instagram adapters, verified with authorized credentials |
 | S6 | Accessibility, performance, installer, upgrade, backup and recovery tests; security controls applied throughout |
+| S3b | Internet video reuse (D4): license-aware video search and download, credits, license rules in the timeline |
+| S4b | Prompt-to-video (D5): local models in the model manager, optional cloud adapters, AI-generated labels |
 | S7+ | §16 later features (text-based editing, AI modifier recipes, AI helper, enhance tools, interchange) |
 | Agent | In parallel: all LLM adapters, live CI benchmark with recordings ([PLAN.md](PLAN.md)) |
 
