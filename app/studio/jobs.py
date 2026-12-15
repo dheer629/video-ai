@@ -197,7 +197,8 @@ def run_job(studio, job: Dict[str, Any]) -> str:
     raise ValueError("unknown job kind %s" % job["kind"])
 
 
-def serve(studio, once: bool = False, poll: float = 0.5, stop: Optional[threading.Event] = None) -> int:
+def serve(studio, once: bool = False, poll: float = 0.5, stop: Optional[threading.Event] = None,
+          idle_exit: float = 0) -> int:
     """Worker loop: VideoStudioWorker.exe runs this. Returns the number of jobs run."""
     from . import render
     m = Mutex("VideoStudioWorker-%s" % os.environ.get("USERNAME", os.environ.get("USER", "user")),
@@ -208,13 +209,15 @@ def serve(studio, once: bool = False, poll: float = 0.5, stop: Optional[threadin
     n = 0
     try:
         studio.queue.recover(pid_alive)
+        idle_since = time.time()
         while not (stop and stop.is_set()):
             job = studio.queue.claim(wid)
             if not job:
-                if once:
+                if once or (idle_exit and time.time() - idle_since > idle_exit):
                     break
                 time.sleep(poll)
                 continue
+            idle_since = time.time()
             studio.db.x("UPDATE jobs SET pid=? WHERE id=?", (os.getpid(), job["id"]))
             try:
                 out = run_job(studio, job)
@@ -232,6 +235,7 @@ def serve(studio, once: bool = False, poll: float = 0.5, stop: Optional[threadin
                 studio.log("job %d failed: %s" % (job["id"], traceback.format_exc(limit=3)))
                 studio.queue.finish(job["id"], error=str(exc)[:500], recovery="See the log; Retry, or try the CPU encoder")
             n += 1
+            idle_since = time.time()
     finally:
         m.release()
     return n

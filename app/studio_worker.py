@@ -14,9 +14,14 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="VideoStudioWorker")
     p.add_argument("--root", default="")
     p.add_argument("--once", action="store_true", help="run queued jobs then exit")
+    p.add_argument("--idle-exit", type=float, default=600, help="exit after this many idle seconds (0 = never)")
+    p.add_argument("--selftest", default="", help="render the retail demo into this folder and validate it")
     a = p.parse_args(argv)
+    if a.selftest:
+        import studio_demo
+        return studio_demo.main(["--out", a.selftest])
     st = Studio(a.root or None)
-    n = jobs.serve(st, once=a.once)
+    n = jobs.serve(st, once=a.once, idle_exit=a.idle_exit)
     st.log("worker exiting after %d job(s)" % n)
     return 0
 

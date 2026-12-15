@@ -14,11 +14,11 @@ FAMILIES = ["Segoe UI", "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", "Mang
 
 def _qt():
     global _APP
-    from PySide6.QtGui import QGuiApplication
-    if QGuiApplication.instance() is None:
+    from PySide6.QtWidgets import QApplication        # a full QApplication, so widgets can share the process
+    if QApplication.instance() is None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        _APP = QGuiApplication([])
-    return QGuiApplication.instance()
+        _APP = QApplication([])
+    return QApplication.instance()
 
 
 def _color(s: str):

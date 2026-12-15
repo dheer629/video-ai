@@ -122,8 +122,8 @@ class Graph:
             fades += "fade=t=out:st=%s:d=%s," % (_f(dur - self.tl.secs(it.fade_out)), _f(self.tl.secs(it.fade_out)))
         out = self.label("v")
         # tpad clones the last frame if the source is shorter than the slot, so every item is EXACTLY its length
-        self.filters.append("[%s]%s%sformat=yuv420p,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,"
-                            "setpts=PTS-STARTPTS[%s]" % (g, chain, fades, _f(dur), it.length, out))
+        self.filters.append("[%s]%s%sformat=yuv420p,fps=%s,tpad=stop_mode=clone:stop_duration=%s,trim=end_frame=%d,"
+                            "setpts=PTS-STARTPTS,settb=AVTB[%s]" % (g, chain, fades, fps, _f(dur), it.length, out))
         if it.kind == "clip":
             have = Fraction(self.assets[it.asset]["probe"].get("vduration") or 0).limit_denominator(1000) - Fraction(it.src_in)
             if have < src_dur - Fraction(1, 10):

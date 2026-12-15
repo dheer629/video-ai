@@ -2,6 +2,8 @@
 pywebview==6.2.1
 pythonnet==3.1.0 ; sys_platform == "win32"
 comtypes==1.5.0 ; sys_platform == "win32"
+PySide6==6.8.1
 # build / test
 pyinstaller==6.22.3
 pytest
+pytest-qt

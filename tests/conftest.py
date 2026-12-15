@@ -93,3 +93,7 @@ def mock_openai():
     yield make
     for s in servers:
         s.close()
+
+
+# studio tests import the package from app/
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

@@ -75,8 +75,9 @@ class Studio:
         if not output:
             d = os.path.join(self.cache, "previews") if preview else self.export_dir()
             output = os.path.join(d, "%s - v%d - %s%s.mp4" % (safe, v, preset, " preview" if preview else ""))
-        return self.queue.add("render", {"project_id": pid, "version": v, "preset": preset, "output": output,
+        jid = self.queue.add("render", {"project_id": pid, "version": v, "preset": preset, "output": output,
                                          "preview": preview, "encoder": encoder}, pid, priority + (5 if preview else 0))
+        return jid
 
     # ------------------------------------------------------------------ worker process
     def start_worker(self) -> Optional[subprocess.Popen]:
