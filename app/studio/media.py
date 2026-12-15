@@ -56,6 +56,24 @@ def version() -> str:
         return "unknown"
 
 
+_MAJOR: Optional[int] = None
+
+
+def major() -> int:
+    """FFmpeg major version (8 for N-/git builds whose number cannot be read)."""
+    global _MAJOR
+    if _MAJOR is None:
+        import re
+        m = re.search(r"version (?:n)?(\d+)\.", version())
+        _MAJOR = int(m.group(1)) if m else 8
+    return _MAJOR
+
+
+def script_args(path: str) -> List[str]:
+    """Filter graph from a file: '-/filter_complex' since FFmpeg 7, '-filter_complex_script' before."""
+    return ["-/filter_complex", path] if major() >= 7 else ["-filter_complex_script", path]
+
+
 def kind_of(path: str) -> str:
     e = os.path.splitext(path)[1].lower()
     return "video" if e in VIDEO_EXT else "image" if e in IMAGE_EXT else "audio" if e in AUDIO_EXT else "other"

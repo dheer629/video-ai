@@ -13,8 +13,9 @@ from . import media, textcards
 PROPERTY_SHOTS = [
     # file name, label, role, size, extra input args, extra output args, colour, audio
     ("01_balcony.mp4", "Balcony", "balcony_reveal", "1920x1080", [], [], "0x5DA9E9", "pink"),
-    ("02_entrance_hdr_tag.mp4", "Entrance", "exterior", "1920x1080", [], ["-color_trc", "arib-std-b67",
-                                                                         "-color_primaries", "bt2020"], "0xC9A227", "pink"),
+    ("02_entrance_hdr_tag.mp4", "Entrance", "exterior", "1920x1080", [],
+     ["-color_trc", "arib-std-b67", "-color_primaries", "bt2020",
+      "-bsf:v", "h264_metadata=transfer_characteristics=18:colour_primaries=9"], "0xC9A227", "pink"),
     ("03_living_25fps.mp4", "Living room", "living", "1920x1080", [], ["-r", "25"], "0xE07A5F", "pink"),
     ("04_kitchen_phone_rotated.mp4", "Kitchen", "kitchen", "1920x1080", [], [], "0x81B29A", "pink"),
     ("05_bedroom1_vfr.mp4", "Bedroom 1", "bedrooms", "1080x1920", [], ["-fps_mode", "vfr"], "0x6D597A", "pink"),

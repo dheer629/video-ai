@@ -307,7 +307,10 @@ def measure_loudness(g: "Graph", a: str, total: float, cancel) -> Optional[Dict[
         args += i
     fc = ";".join(g.afilters + ["[%s]loudnorm=I=%.1f:TP=%.1f:LRA=%.1f:print_format=json[ln]" % (
         a, LOUDNESS["I"], LOUDNESS["TP"], LOUDNESS["LRA"])])
-    args += ["-filter_complex", fc, "-map", "[ln]", "-f", "null", "-"]
+    script = os.path.join(g.work, "graph_loudness.txt")         # long graphs would exceed the Windows command line
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(fc)
+    args += media.script_args(script) + ["-map", "[ln]", "-f", "null", "-"]
     text = _ffmpeg(args, total, lambda x: None, cancel, 1800)
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", text, re.S)
     return json.loads(m.group(0)) if m else None
@@ -353,7 +356,7 @@ def render(tl: Timeline, assets: Dict[int, Dict[str, Any]], out: str, work: str,
     script = os.path.join(work, "graph.txt")
     with open(script, "w", encoding="utf-8") as f:
         f.write(";\n".join(fc))
-    args += ["-filter_complex_script", script, "-map", "[%s]" % v, "-map", "[aout]",
+    args += media.script_args(script) + ["-map", "[%s]" % v, "-map", "[aout]",
              "-c:v", enc] + q + ["-pix_fmt", "yuv420p", "-r", str(tl.fps), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                                  "-movflags", "+faststart", "-t", "%.6f" % total, tmp]
     try:
