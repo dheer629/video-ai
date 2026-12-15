@@ -1,0 +1,52 @@
+# Builds dist/video-ai.exe on Windows, runs the tests, self-test and installation smoke test.
+# Tags vX.Y.Z publish a GitHub release with the exe attached.
+name: build-windows
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - name: Install
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Unit tests (simulated desktop + mock provider)
+        run: python -I -m pytest tests -q -p no:cacheprovider
+      - name: Self-test (source)
+        run: python -I app\main.py --selftest --user-dir "${{ runner.temp }}\vai"
+      - name: Smoke test on the runner (UI Automation, capture, DPAPI, server)
+        continue-on-error: true          # CI runners have a service desktop; the real check is Smoke_Test.bat on a PC
+        run: python -I app\main.py --smoke --report smoke_reports\1_source.txt --user-dir "${{ runner.temp }}\vai2"
+      - name: Build single exe
+        run: python -I -m PyInstaller --noconfirm --clean video-ai.spec
+      - name: Self-test (exe)
+        shell: cmd
+        run: |
+          start "" /wait dist\video-ai.exe --selftest --report smoke_reports\0_exe_selftest.txt --user-dir "%RUNNER_TEMP%\vai3"
+          type smoke_reports\0_exe_selftest.txt
+          findstr /c:"RESULT: PASS" smoke_reports\0_exe_selftest.txt >nul || exit /b 1
+          start "" /wait dist\video-ai.exe --smoke --report smoke_reports\2_exe.txt --user-dir "%RUNNER_TEMP%\vai4"
+          type smoke_reports\2_exe.txt
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with: { name: video-ai-windows, path: "dist/video-ai.exe", retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with: { name: smoke-reports, path: smoke_reports/, retention-days: 7 }
+      - name: Release (tag builds)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/video-ai.exe
+          body_path: CHANGELOG.md

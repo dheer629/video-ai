@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>video-ai</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0d0f14;--panel:#151923;--line:#252b38;--text:#e6e8ee;--dim:#8b93a7;--acc:#5b8cff;--ok:#3ecf8e;--err:#ff6b6b;--warn:#ffb347}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 "Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.logo{font-weight:700;letter-spacing:.3px}.logo span{color:var(--acc)}
+.pill{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:99px;padding:1px 8px}
+header .sp{flex:1}
+button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--acc)}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button.danger{border-color:var(--err);color:var(--err)}
+.bar{display:flex;gap:6px;padding:10px 12px}
+textarea{flex:1;resize:none;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit;min-height:42px;max-height:140px}
+textarea:focus,input:focus,select:focus{outline:none;border-color:var(--acc)}
+main{flex:1;overflow:auto;padding:0 12px 12px}
+.stats{display:flex;gap:10px;color:var(--dim);font-size:11px;padding:0 2px 6px;flex-wrap:wrap}
+.stats b{color:var(--text);font-weight:600}
+.step{display:flex;gap:8px;padding:5px 8px;border-left:2px solid var(--line);margin:2px 0;font-size:12px}
+.step .ic{width:14px;flex:none}.step.ok{border-color:var(--ok)}.step.error{border-color:var(--err)}.step.ask{border-color:var(--warn)}
+.step .w{flex:1;min-width:0}.step .r{color:var(--dim);white-space:pre-wrap;word-break:break-word;max-height:80px;overflow:auto}
+.step .ms{color:var(--dim);font-size:11px;flex:none}
+.obs{color:var(--dim);font-size:11px;padding:2px 10px}
+.think{color:var(--dim);font-style:italic;font-size:11px;padding:2px 10px;max-height:60px;overflow:auto;white-space:pre-wrap}
+.answer{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap}
+.answer.done{border-color:var(--ok)}.answer.fail,.answer.error{border-color:var(--err)}
+.ask{margin:8px 0;padding:10px 12px;border-radius:10px;background:#2a2112;border:1px solid var(--warn)}
+.ask pre{white-space:pre-wrap;margin:4px 0 8px;font:12px Consolas,monospace}
+.ask .row{display:flex;gap:6px}.ask input{flex:1}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;width:min(560px,94vw);padding:16px}
+dialog::backdrop{background:#0009}
+label{display:block;color:var(--dim);font-size:11px;margin:10px 0 3px}
+input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit}
+.row2{display:flex;gap:8px}.row2>*{flex:1}
+.hint{color:var(--dim);font-size:11px;margin-top:4px}
+.empty{color:var(--dim);text-align:center;padding:40px 10px}
+.empty kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px}
+.sk{display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line);font-size:12px}.sk span{flex:1}
+footer{color:var(--dim);font-size:10px;text-align:right;padding:4px 10px;border-top:1px solid var(--line)}
+footer a{color:var(--dim)}
+.mic.on{background:var(--err);border-color:var(--err)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">video<span>-ai</span></div>
+  <span class="pill" id="model">…</span>
+  <div class="sp"></div>
+  <button id="skillsBtn" title="Learned skills">⚡ <span id="skc">0</span></button>
+  <button id="setBtn" title="Settings">⚙</button>
+</header>
+<div class="bar">
+  <textarea id="task" rows="1" placeholder="Tell it what to do…  (Enter to run, Shift+Enter for a new line)"></textarea>
+  <button class="mic" id="mic" title="Speak" hidden>🎤</button>
+  <button class="pri" id="go">Run</button>
+  <button class="danger" id="stop" hidden>Stop</button>
+</div>
+<main id="out"><div class="empty">Click into the app you want to use, then press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> and type.<br><br>
+Examples:<br>“open Notepad and write a shopping list, save it to Desktop as list.txt”<br>“in Excel, bold row 1 and sort by column B”<br>“what processes use the most memory?”</div></main>
+<footer>crafted by <a href="#" id="author">Dheeraj Vishwakarma</a> · <span id="ver"></span> · Stop: Ctrl+Alt+Esc</footer>
+
+<dialog id="set">
+  <h3 style="margin:0 0 6px">Settings</h3>
+  <label>AI provider</label><select id="prov"></select>
+  <div id="keyRow"><label>API key <a id="keyurl" href="#" style="color:var(--acc)">get one</a></label>
+    <div class="row2"><input id="key" type="password" placeholder="saved encrypted with Windows DPAPI"><button id="signin" hidden>Sign in with browser</button></div>
+    <div class="hint" id="keyst"></div></div>
+  <div id="urlRow"><label>Base URL (custom / LiteLLM / vLLM / corporate gateway)</label><input id="url" placeholder="https://…/v1"></div>
+  <label>Model (fast model drives the desktop)</label>
+  <div class="row2"><input id="mdl" list="mlist" placeholder=""><button id="load">Load models</button></div><datalist id="mlist"></datalist>
+  <label>Vision model (optional, only used when a screenshot is needed)</label><input id="vmdl" list="mlist" placeholder="same as above">
+  <div class="row2">
+    <div><label>Ask before</label><select id="confirm"><option value="risky">risky actions (send, delete, pay, shell…)</option><option value="all">every action</option><option value="never">never (fully autonomous)</option></select></div>
+    <div><label>Learned skills</label><select id="skillsOn"><option value="1">replay (no model call)</option><option value="0">off</option></select></div>
+  </div>
+  <div class="row2">
+    <div><label>Proxy</label><input id="proxy" placeholder="system"></div>
+    <div><label>Max turns</label><input id="turns" type="number" min="3" max="200"></div>
+  </div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button id="cancel">Close</button><button class="pri" id="save">Save</button></div>
+</dialog>
+<dialog id="skd"><h3 style="margin:0 0 6px">Learned skills</h3><div class="hint">Tasks that succeeded are replayed instantly next time, without the model. If the screen no longer matches, the model takes over.</div><div id="skl"></div>
+<div style="text-align:right;margin-top:10px"><button onclick="skd.close()">Close</button></div></dialog>
+
+<script>
+const T=new URLSearchParams(location.search).get('t');
+const $=id=>document.getElementById(id);
+async function call(n,b={}){const r=await fetch('/api/'+n,{method:'POST',headers:{'x-token':T,'content-type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!j.ok)throw new Error(j.error);return j.data}
+let S=null,job=null,n=0,out=$('out'),stats=null,thinkEl=null;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function loadState(){S=await call('state');$('model').textContent=(S.model||S.default_model||'no model')+' · '+S.provider;$('skc').textContent=S.skills_count;$('ver').textContent='v'+S.version+' · '+S.desktop;
+  if(!S.has_key&&!['ollama','lmstudio','custom'].includes(S.provider))$('model').textContent='⚠ add an API key in ⚙'}
+function fillSettings(){const p=$('prov');p.innerHTML=S.providers.map(x=>`<option value="${x.id}">${esc(x.label)}</option>`).join('');p.value=S.provider;
+  $('mdl').value=S.model||'';$('mdl').placeholder=S.default_model||'';$('vmdl').value=S.vision_model||'';$('url').value=S.url||'';$('confirm').value=S.confirm;$('skillsOn').value=S.skills?'1':'0';
+  $('proxy').value=(S.net||{}).proxy||'system';$('turns').value=S.max_turns;provUI()}
+function provUI(){const x=S.providers.find(p=>p.id==$('prov').value)||{};$('signin').hidden=x.sso!=='openrouter';$('keyurl').hidden=!x.keyurl;$('keyurl').dataset.u=x.keyurl||'';
+  $('urlRow').hidden=!['custom','azure','ollama','lmstudio'].includes(x.id);$('keyst').textContent=($('prov').value==S.provider&&S.has_key)?'✓ key saved':''}
+$('prov').onchange=provUI;
+$('keyurl').onclick=e=>{e.preventDefault();window.open($('keyurl').dataset.u)};
+$('author').onclick=e=>{e.preventDefault();window.open('https://www.linkedin.com/in/dheeraj-vishwakarma-61350918/')};
+$('setBtn').onclick=async()=>{await loadState();fillSettings();$('set').showModal()};
+$('cancel').onclick=()=>$('set').close();
+$('save').onclick=async()=>{const b={provider:$('prov').value,model:$('mdl').value.trim(),vision_model:$('vmdl').value.trim(),url:$('url').value.trim(),confirm:$('confirm').value,
+  skills:$('skillsOn').value=='1',max_turns:+$('turns').value||40,net:{...(S.net||{}),proxy:$('proxy').value.trim()||'system'}};
+  if($('key').value)b.key=$('key').value;S=await call('settings',b);$('key').value='';await loadState();$('set').close()};
+$('load').onclick=async()=>{$('load').textContent='…';try{await call('settings',{provider:$('prov').value,url:$('url').value.trim(),...($('key').value?{key:$('key').value}:{})});$('key').value='';
+  const m=await call('models');$('mlist').innerHTML=m.map(x=>`<option value="${esc(x.id)}">${x.free?'free ':''}${(x.in||[]).includes('image')?'vision':''}</option>`).join('');$('load').textContent=m.length+' models'}catch(e){$('load').textContent='Load models';alert(e.message)}};
+$('signin').onclick=async()=>{await call('settings',{provider:'openrouter'});await call('signin');$('keyst').textContent='Finish the sign-in in your browser…';
+  const t=setInterval(async()=>{const s=await call('signin_status');if(s.status=='done'){clearInterval(t);$('keyst').textContent='✓ signed in';await loadState()}else if(s.status=='error'){clearInterval(t);$('keyst').textContent='✗ '+s.error}},800)};
+$('skillsBtn').onclick=async()=>{const l=await call('skills');$('skl').innerHTML=l.length?l.map(s=>`<div class="sk"><span>${esc(s.task)}<br><small style="color:var(--dim)">${s.actions.length} actions · used ${s.uses||0}× · ${esc(s.process)}</small></span><button data-t="${esc(s.task)}">Forget</button></div>`).join(''):'<p class="hint">None yet.</p>';
+  $('skl').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await call('forget_skill',{task:b.dataset.t});b.parentElement.remove();loadState()});$('skd').showModal()};
+
+const ta=$('task');
+ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(140,ta.scrollHeight)+'px'});
+ta.addEventListener('keydown',e=>{if(e.key=='Enter'&&!e.shiftKey){e.preventDefault();run()}});
+$('go').onclick=run;$('stop').onclick=()=>job&&call('stop',{id:job});
+async function run(){const t=ta.value.trim();if(!t)return;if(job)await call('stop',{id:job});
+  out.innerHTML=`<div class="answer" style="border-style:dashed">${esc(t)}</div><div class="stats" id="st"></div>`;stats=$('st');thinkEl=null;
+  try{job=(await call('run',{task:t})).id}catch(e){out.insertAdjacentHTML('beforeend',`<div class="answer error">${esc(e.message)}</div>`);return}
+  n=0;$('go').hidden=true;$('stop').hidden=false;ta.value='';pump(job)}
+const ICON={ok:'✓',error:'✗',ask:'?',run:'…'};
+function stepHtml(e){return `<div class="step ${e.status}"><span class="ic">${ICON[e.status]||'·'}</span><div class="w"><b>${esc(e.a)}</b> ${esc(e.target||'')} ${e.args&&(e.args.text||e.args.keys||e.args.app||e.args.path||e.args.cmd||e.args.title||e.args.query)?'<code>'+esc(String(e.args.text||e.args.keys||e.args.app||e.args.path||e.args.cmd||e.args.title||e.args.query).slice(0,120))+'</code>':''}<div class="r">${esc(e.question||e.result||'')}</div></div><span class="ms">${e.ms!=null?e.ms+' ms':''}</span></div>`}
+async function pump(id){while(job===id){let r;try{r=await call('poll',{id,n,timeout:20})}catch(e){await new Promise(z=>setTimeout(z,500));continue}
+  for(const e of r.events){
+    if(e.type=='step'&&e.status!='ask'){thinkEl=null;out.insertAdjacentHTML('beforeend',stepHtml(e))}
+    else if(e.type=='observe'){thinkEl=null;out.insertAdjacentHTML('beforeend',`<div class="obs">👁 ${esc(e.title)} [${esc(e.process)}] · ${e.nodes} controls · ${e.ms} ms</div>`)}
+    else if(e.type=='think'){if(!thinkEl){out.insertAdjacentHTML('beforeend','<div class="think"></div>');thinkEl=out.lastElementChild}thinkEl.textContent+=e.text}
+    else if(e.type=='status')out.insertAdjacentHTML('beforeend',`<div class="obs">⚡ ${esc(e.text)}</div>`);
+    else if(e.type=='ask')showAsk(id,e);
+    else if(e.type=='answered'){const a=$('ask_'+e.id);if(a)a.outerHTML=`<div class="obs">${esc(e.answer)}</div>`}
+    else if(e.type=='end'){out.insertAdjacentHTML('beforeend',`<div class="answer ${e.status}">${esc(e.answer)}</div>`);
+      stats.innerHTML=`<span>total <b>${(e.ms/1000).toFixed(1)} s</b></span><span>first action <b>${e.first_action_ms!=null?e.first_action_ms+' ms':'-'}</b></span><span>model <b>${(e.llm_ms/1000).toFixed(1)} s</b> · ${e.turns} turns</span><span>actions <b>${e.act_ms} ms</b></span><span>observe <b>${e.obs_ms} ms</b></span>${e.replayed?'<span>⚡ <b>learned skill</b></span>':''}`;loadState()}
+  }
+  n=r.n;out.scrollTop=out.scrollHeight;
+  if(r.status!='running'){job=null;$('go').hidden=false;$('stop').hidden=true;ta.focus()}}}
+function showAsk(id,e){if(e.kind=='confirm'){out.insertAdjacentHTML('beforeend',`<div class="ask" id="ask_${e.id}"><b>Allow this?</b><pre>${esc(e.q)}</pre><div class="row"><button class="pri">Allow</button><button>Decline</button></div></div>`);
+  const b=$('ask_'+e.id).querySelectorAll('button');b[0].onclick=()=>call('answer',{id,aid:e.id,answer:'yes'});b[1].onclick=()=>call('answer',{id,aid:e.id,answer:'no'});b[0].focus()}
+  else{out.insertAdjacentHTML('beforeend',`<div class="ask" id="ask_${e.id}"><b>${esc(e.q)}</b><div class="row" style="margin-top:6px"><input><button class="pri">Answer</button></div></div>`);
+  const a=$('ask_'+e.id),i=a.querySelector('input');const go=()=>call('answer',{id,aid:e.id,answer:i.value});a.querySelector('button').onclick=go;i.onkeydown=k=>{if(k.key=='Enter')go()};i.focus()}}
+// voice (where the WebView supports it)
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){const mic=$('mic');mic.hidden=false;let rec=null;mic.onclick=()=>{if(rec){rec.stop();return}rec=new SR();rec.interimResults=true;rec.lang=navigator.language||'en-US';
+  rec.onresult=ev=>{ta.value=[...ev.results].map(r=>r[0].transcript).join('')};rec.onend=()=>{mic.classList.remove('on');rec=null;if(ta.value.trim())run()};mic.classList.add('on');rec.start()}}
+window.vaiFocus=()=>{ta.focus();ta.select()};
+loadState().then(()=>{if(!S.has_key&&!['ollama','lmstudio','custom'].includes(S.provider)){fillSettings();$('set').showModal()}});ta.focus();
+</script>
+</body>
+</html>

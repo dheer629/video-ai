@@ -1,0 +1,15 @@
+/build/
+/dist/
+/.venv/
+/bench_results/
+smoke_report.txt
+__pycache__/
+*.py[cod]
+.pytest_cache/
+secrets.bin
+settings.json
+skills.json
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

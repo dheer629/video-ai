@@ -1,0 +1,20 @@
+Copyright (c) 2026 Dheeraj Vishwakarma. All rights reserved.
+
+video-ai is source-available. You may download, install and use the released
+packages and this source code, for personal or internal business purposes, free
+of charge. You may read, build and modify the source for your own use, and send
+contributions (see CONTRIBUTING.md).
+
+Without prior written permission from the author, you may not redistribute,
+sublicense, sell or offer video-ai, or a modified version of it, as part of
+another product or service.
+
+Third-party components bundled with video-ai keep their own licences, which are
+listed in THIRD_PARTY_NOTICES.md. Nothing in this licence limits your rights under
+those licences.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR ITS USE.
