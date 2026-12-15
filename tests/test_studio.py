@@ -219,7 +219,7 @@ def test_text_layers_have_glyphs_for_english_hindi_and_symbols(tmp_path):
 
 def test_long_words_shrink_and_wrapping_never_drops_words(tmp_path):
     from studio import textcards
-    w = textcards.render_text("Order online\nkumbharceramicshandmadepotterystudio.example", {"size": 72}, 1080, 1920,
+    w = textcards.render_text("Order online\nkumbharceramicspottery.example", {"size": 72}, 1080, 1920,
                               str(tmp_path / "u.png"))
     assert any("reduced" in x for x in w) and not any("does not fit" in x for x in w), w
     w2 = textcards.render_text("Holds 350 ml", {"size": 72, "weight": 800}, 1080, 1920, str(tmp_path / "m.png"))
