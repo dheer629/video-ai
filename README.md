@@ -6,7 +6,7 @@
 
 It is built for speed and accuracy on Windows. The model reads the app's real controls through Windows UI Automation instead of looking at screenshots. Actions start running while the model is still writing its reply. Tasks that have succeeded once are replayed instantly, with no model call.
 
-> Status: **phase 1, v0.1.0**. The agent loop, desktop control, command bar, safety gate, skill cache and benchmark are in place. Voice is a browser-dependent preview. Phases 2 to 5 are planned; see [docs/PLAN.md](docs/PLAN.md).
+> Status: **v0.1.0**. The Desktop Agent is in place; the AI video Studio is planned in [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md). The agent loop, desktop control, command bar, safety gate, skill cache and benchmark are in place. Voice is a browser-dependent preview. Phases 2 to 5 are planned; see [docs/PLAN.md](docs/PLAN.md).
 
 ## Why it is fast
 
