@@ -1,0 +1,121 @@
+"""On-screen text, end cards and labels drawn with Qt (proper shaping for Devanagari and other scripts, font
+fallback, wrapping) into transparent PNGs that FFmpeg overlays. The same PNGs are used for preview and export, so
+text can never differ between them. Also detects clipped text and low contrast."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from typing import Any, Dict, List, Optional, Tuple
+
+_APP = None
+FAMILIES = ["Segoe UI", "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", "Mangal", "DejaVu Sans", "Arial"]
+
+
+def _qt():
+    global _APP
+    from PySide6.QtGui import QGuiApplication
+    if QGuiApplication.instance() is None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        _APP = QGuiApplication([])
+    return QGuiApplication.instance()
+
+
+def _color(s: str):
+    from PySide6.QtGui import QColor
+    s = s.lstrip("#")
+    if len(s) == 8:
+        return QColor(int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16), int(s[6:8], 16))
+    return QColor("#" + s)
+
+
+def contrast(fg: str, bg: str) -> float:
+    """WCAG contrast ratio (alpha of the background ignored: worst case is assumed by the caller)."""
+    def lum(h):
+        h = h.lstrip("#")[:6]
+        c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    a, b = sorted([lum(fg), lum(bg)], reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def safe_area(w: int, h: int, guide: str = "reels") -> Tuple[int, int, int, int]:
+    """(left, top, right, bottom) margins. Configurable per destination; defaults keep text clear of platform UI."""
+    g = {"reels": (0.06, 0.12, 0.06, 0.20), "square": (0.06, 0.06, 0.06, 0.08), "landscape": (0.05, 0.08, 0.05, 0.10),
+         "none": (0.03, 0.03, 0.03, 0.03)}[guide]
+    return int(w * g[0]), int(h * g[1]), int(w * g[2]), int(h * g[3])
+
+
+def render_text(text: str, style: Dict[str, Any], w: int, h: int, out: str, guide: str = "") -> List[str]:
+    """Draws one text layer as a full-frame transparent PNG. Returns warnings (clipped, low contrast)."""
+    _qt()
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QFont, QImage, QPainter, QFontMetricsF, QTextOption
+    guide = guide or ("reels" if h > w else "square" if h == w else "landscape")
+    l, t, r, b = safe_area(w, h, guide)
+    img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.TextAntialiasing)
+    size = int(style.get("size", 64) * (w / 1080.0))
+    font = QFont()
+    font.setFamilies(FAMILIES)
+    font.setPixelSize(max(12, size))
+    font.setWeight(QFont.Weight(int(style.get("weight", 600))))
+    p.setFont(font)
+    fm = QFontMetricsF(font)
+    box_w = w - l - r
+    opt = QTextOption(Qt.AlignHCenter)
+    opt.setWrapMode(QTextOption.WordWrap)
+    pad = size * 0.45
+    br = fm.boundingRect(QRectF(0, 0, box_w - 2 * pad, 10 * h), int(Qt.AlignHCenter | Qt.TextWordWrap), text)
+    bw, bh = min(box_w, br.width() + 2 * pad), br.height() + 2 * pad
+    pos = style.get("pos", "lower")
+    y = {"top": t, "center": (h - bh) / 2, "lower": h - b - bh}.get(pos, h - b - bh)
+    x = (w - bw) / 2
+    warnings = []
+    if bh > h - t - b or br.width() > box_w - 2 * pad + 1:
+        warnings.append("text does not fit the safe area: \"%s\"" % text[:40])
+    bg = style.get("bg", "#000000AA")
+    if bg:
+        p.setPen(Qt.NoPen)
+        p.setBrush(_color(bg))
+        p.drawRoundedRect(QRectF(x, y, bw, bh), size * 0.25, size * 0.25)
+    fg = style.get("fg", "#FFFFFF")
+    p.setPen(_color(fg))
+    p.drawText(QRectF(x + pad, y + pad, bw - 2 * pad, bh - 2 * pad), int(Qt.AlignHCenter | Qt.TextWordWrap), text)
+    p.end()
+    # contrast against the box (box alpha >= 0xAA is treated as opaque enough; otherwise assume worst case)
+    if bg and len(bg.lstrip("#")) in (6, 8):
+        alpha = int(bg.lstrip("#")[6:8] or "FF", 16)
+        ratio = contrast(fg, bg[:7]) if alpha >= 0xAA else min(contrast(fg, "#FFFFFF"), contrast(fg, bg[:7]))
+        if ratio < 4.5:
+            warnings.append("low contrast %.1f:1 for \"%s\"" % (ratio, text[:40]))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    img.save(out, "PNG")
+    return warnings
+
+
+def render_card(style: Dict[str, Any], w: int, h: int, out: str, logo: str = "") -> None:
+    """Solid brand-colour end card (text is a separate overlay layer so it stays editable)."""
+    _qt()
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter
+    img = QImage(w, h, QImage.Format_RGB32)
+    img.fill(_color(style.get("bg", "#1F2A44")))
+    if logo and os.path.exists(logo):
+        p = QPainter(img)
+        lg = QImage(logo)
+        if not lg.isNull():
+            s = min(w * 0.4 / lg.width(), h * 0.15 / lg.height())
+            lw, lh = lg.width() * s, lg.height() * s
+            p.drawImage(QRectF((w - lw) / 2, h * 0.18, lw, lh), lg)
+        p.end()
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    img.save(out, "PNG")
+
+
+def key(*parts: Any) -> str:
+    return hashlib.sha1(json.dumps(parts, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]

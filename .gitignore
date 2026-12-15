@@ -13,3 +13,4 @@ skills.json
 .idea/
 Thumbs.db
 desktop.ini
+/.fixture_cache/
