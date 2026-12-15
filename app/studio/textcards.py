@@ -9,7 +9,9 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 _APP = None
-FAMILIES = ["Segoe UI", "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", "Mangal", "DejaVu Sans", "Arial"]
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+# bundled Noto (SIL OFL) first, so text renders the same on every PC; Windows fonts as fallback
+FAMILIES = ["Noto Sans", "Noto Sans Devanagari", "Segoe UI", "Nirmala UI", "Mangal", "Arial"]
 
 
 def _qt():
@@ -17,8 +19,33 @@ def _qt():
     from PySide6.QtWidgets import QApplication        # a full QApplication, so widgets can share the process
     if QApplication.instance() is None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        if os.environ["QT_QPA_PLATFORM"] == "offscreen":
+            # the offscreen platform has no system font list (notably on Windows): give it the bundled fonts
+            os.environ.setdefault("QT_QPA_FONTDIR", FONT_DIR)
         _APP = QApplication([])
-    return QApplication.instance()
+    app = QApplication.instance()
+    if not getattr(app, "_vs_fonts", False):
+        from PySide6.QtGui import QFontDatabase
+        for f in sorted(os.listdir(FONT_DIR)) if os.path.isdir(FONT_DIR) else []:
+            if f.lower().endswith((".ttf", ".otf")):
+                QFontDatabase.addApplicationFont(os.path.join(FONT_DIR, f))
+        app._vs_fonts = True
+    return app
+
+
+def missing_glyphs(text: str) -> List[str]:
+    """Characters that no available font can draw (they would show as empty boxes)."""
+    _qt()
+    from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF
+    fams = [f for f in FAMILIES if f in set(QFontDatabase.families())]
+    mets = [QFontMetricsF(QFont(f)) for f in fams]
+    out = []
+    for ch in set(text):
+        if ch.isspace() or ord(ch) in (0x200C, 0x200D):
+            continue
+        if not any(m.inFontUcs4(ord(ch)) for m in mets):
+            out.append(ch)
+    return sorted(out)
 
 
 def _color(s: str):
@@ -76,6 +103,9 @@ def render_text(text: str, style: Dict[str, Any], w: int, h: int, out: str, guid
     y = {"top": t, "center": (h - bh) / 2, "lower": h - b - bh}.get(pos, h - b - bh)
     x = (w - bw) / 2
     warnings = []
+    miss = missing_glyphs(text)
+    if miss:
+        warnings.append("no font can draw %s in \"%s\"" % (" ".join(miss), text[:40]))
     if bh > h - t - b or br.width() > box_w - 2 * pad + 1:
         warnings.append("text does not fit the safe area: \"%s\"" % text[:40])
     bg = style.get("bg", "#000000AA")

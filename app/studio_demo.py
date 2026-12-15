@@ -39,11 +39,12 @@ def main(argv=None) -> int:
             j = st.queue.get(jid)
             r = st.db.one("SELECT * FROM renders WHERE job_id=?", (jid,))
             val = json.loads(r["validation"]) if r else {}
+            warns = json.loads(r["settings"]).get("warnings", []) if r else []
             rows.append({"video": os.path.basename(j["output"] or ""), "status": j["status"],
                          "render_s": round((j["finished"] or 0) - (j["started"] or 0), 1),
                          "lufs": val.get("integrated_lufs"), "true_peak": val.get("true_peak_dbtp"),
                          "valid": val.get("ok"), "error": j["error"], "guard": tl.meta.get("guard"),
-                         "omitted": tl.meta.get("omitted")})
+                         "omitted": tl.meta.get("omitted"), "warnings": warns})
             print(rows[-1], flush=True)
     enc = media.encoders()
     rep = ["# Video Studio demo exports", "", "FFmpeg: `%s`" % media.version(), "",
@@ -56,7 +57,10 @@ def main(argv=None) -> int:
     with open(os.path.join(out, "demo_report.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(rep) + "\n")
     print("\n".join(rep))
-    return 0 if all(r["status"] == "done" and r["valid"] for r in rows) else 1
+    glyph = [w for r in rows for w in r["warnings"] if "no font" in w]
+    if glyph:
+        print("TEXT WOULD SHOW AS EMPTY BOXES:", glyph)
+    return 0 if all(r["status"] == "done" and r["valid"] for r in rows) and not glyph else 1
 
 
 if __name__ == "__main__":

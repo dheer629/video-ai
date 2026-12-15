@@ -24,7 +24,7 @@ STYLES = {
 # a line whose placeholders are missing is left out entirely.
 PLANS = {
     "property_tour_30": {
-        "style": "property_tour", "seconds": 30,
+        "style": "property_tour", "seconds": 30, "report_missing": ["price", "area", "travel_time", "returns"],
         "scenes": [("balcony_reveal", 2, "Start with the {feature_hook}.", "mute"),
                    ("exterior", 4, "{bedrooms}-bedroom apartment • {city}", "mute"),
                    ("living", 6, None, "mute"),
@@ -33,7 +33,7 @@ PLANS = {
                    ("balcony_2", 4, None, "natural"),
                    ("end_card", 3, "{cta}\n{contact}", "mute")]},
     "product_promo_15": {
-        "style": "product_promo", "seconds": 15,
+        "style": "product_promo", "seconds": 15, "report_missing": ["price"],
         "scenes": [("hero", 2, "{product}", "mute"),
                    ("demo", 5, "{benefit_1}", "mute"),
                    ("detail", 4, "{benefit_2}", "mute"),
@@ -157,5 +157,5 @@ def draft(plan_name: str, facts: Dict[str, Any], assets: List[Dict[str, Any]], b
         at.items.append(Item(nid(), "audio", 0, pos, asset=music_asset["id"], hash=music_asset["hash"], volume=0.6,
                              fade_in=15, fade_out=30, duck=True, label="Music"))
     tl.meta["guard"] = guard(texts, facts)
-    tl.meta["omitted"] = [k for k in ("price", "area", "travel_time", "returns") if not facts.get(k)]
+    tl.meta["omitted"] = [k for k in plan.get("report_missing", []) if not facts.get(k)]
     return tl

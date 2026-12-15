@@ -206,3 +206,12 @@ def test_missing_source_fails_with_recovery_action(st, fx, tmp_path):
     jobs.serve(st, once=True)
     j = st.queue.get(jid)
     assert j["status"] == "failed" and "Relink" in j["recovery"]
+
+
+def test_text_layers_have_glyphs_for_english_hindi_and_symbols(tmp_path):
+    from studio import textcards
+    samples = ["2-bedroom apartment • Pune", "दो बेडरूम अपार्टमेंट • पुणे", "₹ 10% off", "Book a viewing\u00a0+91"]
+    for n, t in enumerate(samples):
+        w = textcards.render_text(t, {"size": 64}, 1080, 1920, str(tmp_path / ("t%d.png" % n)))
+        assert not [x for x in w if "no font" in x], w
+    assert textcards.missing_glyphs("a\U0010FFFD") == ["\U0010FFFD"]     # a code point no font has is reported
