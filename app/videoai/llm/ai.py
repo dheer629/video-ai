@@ -358,7 +358,8 @@ def list_models(p: Dict[str, Any], net: Net) -> List[Dict[str, Any]]:
             pr = m.get("pricing") or {}
             if pr:
                 try:
-                    e["free"] = float(pr.get("prompt") or 0) == 0 and float(pr.get("completion") or 0) == 0
+                    e["p_in"], e["p_out"] = float(pr.get("prompt") or 0), float(pr.get("completion") or 0)
+                    e["free"] = e["p_in"] == 0 and e["p_out"] == 0
                 except ValueError:
                     pass
             out.append(e)

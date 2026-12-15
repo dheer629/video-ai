@@ -15,9 +15,11 @@ from .agent.loop import Agent
 from .agent.skills import Skills
 from .llm import ai, sso
 from .llm.secretstore import SecretStore
+from . import economy
 
 DEFAULTS: Dict[str, Any] = {
-    "provider": "openrouter", "model": "", "url": "", "vision_model": "", "max_tokens": 8192, "temperature": 0,
+    "provider": "openrouter", "model": "", "url": "", "vision_model": "", "max_tokens": 1024, "temperature": 0,
+    "economy": True, "budget_usd": 0.05,
     "confirm": "risky", "shell_auto_readonly": True, "skills": True, "max_turns": 40, "max_seconds": 600,
     "max_nodes": 400, "hotkey_show": "ctrl+alt+space", "hotkey_stop": "ctrl+alt+esc",
     "net": {"proxy": "system", "ca_file": "", "timeout": 120},
@@ -46,6 +48,9 @@ class Core:
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
         self.history: List[Dict[str, Any]] = []
+        self._models_cache: Optional[List[Dict[str, Any]]] = None
+        self._models_at = 0.0
+        self._price = None
 
     # ---------------------------------------------------------------------------------------------- settings
     def _path(self) -> str:
@@ -73,36 +78,80 @@ class Core:
 
     def public_settings(self) -> Dict[str, Any]:
         pid = self.settings["provider"]
-        return {**self.settings, "has_key": bool(self.secrets.get("key:" + pid)) or pid in ("ollama", "lmstudio"),
+        return {**self.settings, "has_key": bool(self.key(pid)) or pid in ("ollama", "lmstudio"),
                 "providers": [{"id": p["id"], "label": p["label"], "sso": p.get("sso", ""), "keyurl": p.get("keyurl", "")}
                               for p in ai.presets()],
-                "default_model": FAST_MODEL.get(pid, ai.PROVIDERS.get(pid, {}).get("model", "")),
+                "default_model": (economy.AUTO if pid == "openrouter" and self.settings.get("economy", True)
+                                  else FAST_MODEL.get(pid, ai.PROVIDERS.get(pid, {}).get("model", ""))),
                 "version": __version__, "desktop": self.desktop.name, "skills_count": len(self.skills.data)}
+
+    def key(self, pid: str) -> str:
+        """Stored key, else an environment variable such as OPENROUTER_API_KEY (CI secrets, scripted runs)."""
+        return self.secrets.get("key:" + pid) or os.environ.get(pid.upper().replace("-", "_") + "_API_KEY", "")
+
+    def resolve_model(self, model: str = "") -> str:
+        s = self.settings
+        pid = s["provider"]
+        m = model or s.get("model") or ""
+        if m in ("", economy.AUTO) and s.get("economy", True) and pid == "openrouter":
+            try:
+                best = economy.pick_cheap(self.models_cached())
+                if best:
+                    self._price = (best.get("p_in", 0.0), best.get("p_out", 0.0))
+                    return best["id"]
+            except Exception:  # noqa: BLE001
+                pass
+        if m in ("", economy.AUTO):
+            m = FAST_MODEL.get(pid) or ai.PROVIDERS.get(pid, {}).get("model", "")
+        if not getattr(self, "_price", None) or model:
+            for x in (self._models_cache or []):
+                if x["id"] == m:
+                    self._price = (x.get("p_in", 0.0), x.get("p_out", 0.0))
+        return m
+
+    def models_cached(self, max_age: float = 3600) -> List[Dict[str, Any]]:
+        """The provider's model list with live prices, re-read at most hourly (listing models costs no credits)."""
+        if self._models_cache is not None and time.time() - self._models_at < max_age:
+            return self._models_cache
+        self._models_cache = self.models()
+        self._models_at = time.time()
+        return self._models_cache
 
     def provider(self, model: str = "") -> Dict[str, Any]:
         s = self.settings
         pid = s["provider"]
-        p = {"id": pid, "model": model or s.get("model") or FAST_MODEL.get(pid) or ai.PROVIDERS.get(pid, {}).get("model", ""),
-             "token": self.secrets.get("key:" + pid) or "", "max_tokens": int(s.get("max_tokens") or 8192),
-             "temperature": s.get("temperature", 0)}
+        p = {"id": pid, "model": self.resolve_model(model), "token": self.key(pid),
+             "max_tokens": int(s.get("max_tokens") or 1024), "temperature": s.get("temperature", 0)}
         if s.get("url"):
             p["url"] = s["url"]
         return p
 
-    def llm(self, model: str = ""):
+    def llm(self, model: str = "", budget: "economy.Budget | None" = None):
         p = self.provider(model)
         net = ai.Net(self.settings.get("net"))
         limiter = ai.Limiter(2) if hasattr(ai, "Limiter") else None
+        if budget is not None:
+            budget.p_in, budget.p_out = self._price or (0.0, 0.0)
 
         def call(system, messages, on_delta, stop, on_reason=None):
             if not p["token"] and p["id"] not in ("ollama", "lmstudio", "custom"):
                 raise RuntimeError("No API key for %s - open Settings and add one (or sign in)." % p["id"])
-            return ai.chat(p, net, system, messages, on_delta, stop, on_reason=on_reason, limiter=limiter, tries=4,
-                           max_wait=30, reasoning_fallback=False)
+            if budget is not None:
+                budget.check()
+            r = ai.chat(p, net, system, messages, on_delta, stop, on_reason=on_reason, limiter=limiter, tries=4,
+                        max_wait=30, reasoning_fallback=False)
+            if budget is not None:
+                budget.add(r.get("usage") or {})
+            return r
+        call.model = p["model"]  # type: ignore[attr-defined]
         return call
 
     def models(self) -> List[Dict[str, Any]]:
-        return ai.list_models(self.provider(), ai.Net(self.settings.get("net")))
+        pid = self.settings["provider"]
+        p = {"id": pid, "model": self.settings.get("model") or "", "token": self.key(pid)}
+        if self.settings.get("url"):
+            p["url"] = self.settings["url"]
+        return ai.list_models(p, ai.Net(self.settings.get("net")))
 
     def sign_in(self) -> Dict[str, Any]:
         pid = self.settings["provider"]
@@ -153,11 +202,21 @@ class Core:
             return self._ask(job, emit, q, "text")
 
         vis = self.settings.get("vision_model") or ""
+        budget = economy.Budget(float(self.settings.get("budget_usd") or 0))
 
         def go():
-            agent = Agent(self.desktop, llm or self.llm(), self.settings, self.skills, emit, confirm, ask_user,
-                          vision_llm=self.llm(vis) if vis and llm is None else None)
-            res = agent.run(task, job["stop"])
+            main_llm = None
+            try:
+                main_llm = llm or self.llm(budget=budget)
+                vis_llm = self.llm(vis, budget=budget) if vis and llm is None else None
+                emit({"type": "status", "text": "model: %s" % getattr(main_llm, "model", "scripted")})
+                agent = Agent(self.desktop, main_llm, self.settings, self.skills, emit, confirm, ask_user,
+                              vision_llm=vis_llm)
+                res = agent.run(task, job["stop"])
+            except Exception as exc:  # noqa: BLE001
+                res = {"status": "error", "answer": str(exc), "ms": 0}
+            res["cost_usd"] = round(budget.spent, 6)
+            res["model"] = getattr(main_llm, "model", "")
             with self.cond:
                 job["status"] = res["status"]
                 job["result"] = {k: v for k, v in res.items() if k != "steps"}

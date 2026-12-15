@@ -102,6 +102,9 @@ def main(argv=None) -> int:
     p.add_argument("--bench", action="store_true")
     p.add_argument("--only", default="")
     p.add_argument("--repeat", type=int, default=1)
+    p.add_argument("--record", default="", help="folder for screen recordings of each benchmark task")
+    p.add_argument("--budget", type=float, default=0.0, help="max US$ per task")
+    p.add_argument("--max-turns", type=int, default=0)
     p.add_argument("--selftest", action="store_true")
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--report", default="")
@@ -134,7 +137,7 @@ def main(argv=None) -> int:
     core = Core(user_dir, desktop=desk)
     if a.bench:
         from videoai import bench
-        return bench.run(core, a.only, repeat=a.repeat)
+        return bench.run(core, a.only, repeat=a.repeat, record=a.record, budget=a.budget, max_turns=a.max_turns)
     if a.task:
         res = core.wait(core.run(a.task), 900)
         print(json.dumps({k: v for k, v in res.items() if k != "steps"}, indent=1, default=str))

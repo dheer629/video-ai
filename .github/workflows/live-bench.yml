@@ -1,0 +1,45 @@
+# Live benchmark of the Desktop Agent on Windows with a real model (cheapest capable OpenRouter model, budget-capped),
+# real websites and a screen recording of every task. Runs only when asked: push to the live-bench branch.
+# Results (table, JSON, MP4s) are attached to the "bench-latest" pre-release.
+name: live-bench
+on:
+  push:
+    branches: [live-bench]
+permissions:
+  contents: write
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key present?
+        shell: pwsh
+        run: if (-not $env:OPENROUTER_API_KEY) { Write-Error "Add the OPENROUTER_API_KEY repository secret first"; exit 1 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - name: Install
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress }
+      - name: Benchmark (tasks 1,2,3,4,8,11,12; max $0.03 and 15 turns per task)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + $env:Path
+          python -I app\main.py --bench --only 1,2,3,4,8,11,12 --budget 0.03 --max-turns 15 --record bench_results\videos --user-dir "${{ runner.temp }}\vai"
+      - name: Publish results to the bench-latest pre-release
+        if: always()
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          $files = @(Get-ChildItem bench_results -Recurse -File | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) { "no results"; exit 0 }
+          gh release view bench-latest --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create bench-latest --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "Live benchmark (latest)" --notes "Desktop Agent live benchmark on the GitHub Windows runner. Table: bench_*.md. Screen recordings: task*.mp4."
+          }
+          gh release upload bench-latest @files --clobber --repo $env:GITHUB_REPOSITORY
