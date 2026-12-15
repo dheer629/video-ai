@@ -161,7 +161,7 @@ def test_render_validate_and_preview_agreement(st, fx, tmp_path):
 
 def _pixels(path, frame):
     r = media.run([media.tool("ffmpeg"), "-v", "error", "-i", path, "-vf",
-                   "select=eq(n\\,%d),scale=27:48" % frame, "-vsync", "0", "-frames:v", "1", "-f", "rawvideo",
+                   "select=eq(n\\,%d),scale=27:48" % frame, "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo",
                    "-pix_fmt", "gray", "-"])
     assert len(r.stdout) == 27 * 48
     return r.stdout

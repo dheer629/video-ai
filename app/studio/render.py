@@ -417,5 +417,5 @@ def frame_at(path: str, frame: int, fps: Fraction, out_png: str) -> str:
     """Exact frame extraction (decode-accurate), used to test preview/export agreement at boundaries."""
     t = Fraction(frame) / fps
     media.run([media.tool("ffmpeg"), "-v", "error", "-y", "-i", path, "-vf",
-               "select=eq(n\\,%d)" % frame, "-vsync", "0", "-frames:v", "1", out_png], 300)
+               "select=eq(n\\,%d)" % frame, "-fps_mode", "passthrough", "-frames:v", "1", out_png], 300)
     return out_png
