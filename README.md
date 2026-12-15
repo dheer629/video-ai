@@ -51,6 +51,10 @@ video-ai.exe --browser                                        command bar in an 
 
 `Benchmark.bat` runs 10 real tasks: Notepad save, Calculator and clipboard, a folder on the Desktop, Edge navigation, edit and save a file, Paint, rename a file, a system question, a dated note, and Settings. Each has an objective success check. It records the total time, **time to first action**, model time, turns and tokens. Run it with different models to compare them, and against other computer-use tools on the same tasks.
 
+## Measure it on your PC
+
+Run `Smoke_Test.bat`, then `Benchmark.bat`. Results are written to `bench_results\`.
+
 ## Build
 
 - `Build_EXE.bat` builds `dist\video-ai.exe` (needs Python 3.12 x64 on the build PC only).
