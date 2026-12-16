@@ -30,7 +30,7 @@ def st(tmp_path):
 
 def test_migrations_and_backup(tmp_path):
     s = Studio(str(tmp_path))
-    assert s.db.migrate() == 1
+    assert s.db.migrate() == 2
     assert s.db.c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     s.db.backup(str(tmp_path / "copy.sqlite"))
     assert os.path.getsize(tmp_path / "copy.sqlite") > 0

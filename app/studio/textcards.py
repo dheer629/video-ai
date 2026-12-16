@@ -74,68 +74,136 @@ def safe_area(w: int, h: int, guide: str = "reels") -> Tuple[int, int, int, int]
     return int(w * g[0]), int(h * g[1]), int(w * g[2]), int(h * g[3])
 
 
-def render_text(text: str, style: Dict[str, Any], w: int, h: int, out: str, guide: str = "") -> List[str]:
-    """Draws one text layer as a full-frame transparent PNG. Returns warnings (clipped, low contrast)."""
+def _doc(text: str, font, inner: float, fg: str, visible: Optional[int] = None):
+    """Rich-text layout (Qt shapes Devanagari correctly). Characters after `visible` are laid out but transparent,
+    so a word-by-word reveal never re-wraps or shifts."""
+    from PySide6.QtGui import QTextDocument, QTextOption
+    import html
+    doc = QTextDocument()
+    doc.setDocumentMargin(0)
+    doc.setDefaultFont(font)
+    o = QTextOption()
+    o.setAlignment(__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.AlignHCenter)
+    o.setWrapMode(QTextOption.WordWrap)
+    doc.setDefaultTextOption(o)
+    a, b = (text, "") if visible is None else (text[:visible], text[visible:])
+    esc = lambda x: html.escape(x).replace("\n", "<br>")
+    doc.setHtml('<div align="center" style="color:%s;font-weight:%d">%s<span style="color:rgba(0,0,0,0)">%s</span></div>'
+                % (fg[:7], font.weight(), esc(a), esc(b)))
+    doc.setTextWidth(inner)
+    return doc
+
+
+def render_text(text: str, style: Dict[str, Any], w: int, h: int, out: str, guide: str = "",
+                layout_text: str = "") -> List[str]:
+    """Draws one text layer as a full-frame transparent PNG. Returns warnings (clipped, low contrast, glyphs).
+    layout_text: lay out this (longer) text but show only `text` (its prefix) - for word-by-word reveals."""
     _qt()
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QFont, QImage, QPainter, QFontMetricsF, QTextOption
+    from PySide6.QtCore import QRectF, QPointF, Qt
+    from PySide6.QtGui import QFont, QImage, QPainter
+    full = layout_text or text
     guide = guide or ("reels" if h > w else "square" if h == w else "landscape")
     l, t, r, b = safe_area(w, h, guide)
-    img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
-    img.fill(0)
-    p = QPainter(img)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setRenderHint(QPainter.TextAntialiasing)
     base_size = int(style.get("size", 64) * (w / 1080.0))
     box_w = w - l - r
-    flags = int(Qt.AlignHCenter | Qt.TextWordWrap)
     warnings = []
-    miss = missing_glyphs(text)
+    miss = missing_glyphs(full)
     if miss:
-        warnings.append("no font can draw %s in \"%s\"" % (" ".join(miss), text[:40]))
-    # shrink to fit: long words (URLs, numbers) or many lines reduce the size, down to 55 %
+        warnings.append("no font can draw %s in \"%s\"" % (" ".join(miss), full[:40]))
+    bar = style.get("bar") or ""
     size = base_size
     while True:
         font = QFont()
         font.setFamilies(FAMILIES)
         font.setPixelSize(max(12, size))
         font.setWeight(QFont.Weight(int(style.get("weight", 600))))
-        fm = QFontMetricsF(font)
         pad = size * 0.45
-        inner = box_w - 2 * pad
-        br = fm.boundingRect(QRectF(0, 0, inner, 10 * h), flags, text)
-        fits = br.width() <= inner + 0.5 and br.height() + 2 * pad <= h - t - b
+        barw = int(size * 0.16) if bar else 0
+        inner = box_w - 2 * pad - barw
+        doc = _doc(full, font, inner, style.get("fg", "#FFFFFF"))
+        tw, th = doc.idealWidth(), doc.size().height()
+        fits = tw <= inner + 0.5 and th + 2 * pad <= h - t - b
         if fits or size <= base_size * 0.55:
             break
         size = int(size * 0.94)
     if not fits:
-        warnings.append("text does not fit the safe area: \"%s\"" % text[:40])
+        warnings.append("text does not fit the safe area: \"%s\"" % full[:40])
     elif size < base_size:
-        warnings.append("text reduced to %d%% to fit: \"%s\"" % (round(100 * size / base_size), text[:40]))
-    p.setFont(font)
-    bw, bh = min(box_w, br.width() + 2 * pad), br.height() + 2 * pad
+        warnings.append("text reduced to %d%% to fit: \"%s\"" % (round(100 * size / base_size), full[:40]))
+    bw, bh = min(box_w, tw + 2 * pad + barw), th + 2 * pad
     pos = style.get("pos", "lower")
     y = {"top": t, "center": (h - bh) / 2, "lower": h - b - bh}.get(pos, h - b - bh)
     x = (w - bw) / 2
+    img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.TextAntialiasing)
     bg = style.get("bg", "#000000AA")
     if bg:
         p.setPen(Qt.NoPen)
         p.setBrush(_color(bg))
-        p.drawRoundedRect(QRectF(x, y, bw, bh), size * 0.25, size * 0.25)
-    fg = style.get("fg", "#FFFFFF")
-    p.setPen(_color(fg))
-    # draw with the SAME wrap width it was measured with (centred), so lines can never re-wrap or clip
-    p.drawText(QRectF((w - inner) / 2, y + pad, inner, bh - 2 * pad + size), flags | int(Qt.TextDontClip), text)
+        p.drawRoundedRect(QRectF(x, y, bw, bh), size * 0.22, size * 0.22)
+    if bar:
+        p.setPen(Qt.NoPen)
+        p.setBrush(_color(bar))
+        p.drawRoundedRect(QRectF(x, y, barw, bh), barw / 2, barw / 2)
+    vis = len(text) if layout_text else None
+    d2 = _doc(full, font, tw + 1, style.get("fg", "#FFFFFF"), vis)
+    p.translate(QPointF(x + barw + pad + (bw - barw - 2 * pad - (tw + 1)) / 2, y + pad))
+    d2.drawContents(p)
     p.end()
-    # contrast against the box (box alpha >= 0xAA is treated as opaque enough; otherwise assume worst case)
+    fg = style.get("fg", "#FFFFFF")
     if bg and len(bg.lstrip("#")) in (6, 8):
         alpha = int(bg.lstrip("#")[6:8] or "FF", 16)
         ratio = contrast(fg, bg[:7]) if alpha >= 0xAA else min(contrast(fg, "#FFFFFF"), contrast(fg, bg[:7]))
         if ratio < 4.5:
-            warnings.append("low contrast %.1f:1 for \"%s\"" % (ratio, text[:40]))
+            warnings.append("low contrast %.1f:1 for \"%s\"" % (ratio, full[:40]))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     img.save(out, "PNG")
     return warnings
+
+
+def render_logo(logo: str, w: int, h: int, out: str, width_frac: float = 0.5, pos: str = "upper") -> None:
+    """Logo on a transparent full frame: 'upper' (end card, centred) or 'corner' (watermark in the safe area)."""
+    _qt()
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+    img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    lg = QImage(logo)
+    if not lg.isNull():
+        lg = _trim(lg)
+        lw = w * width_frac
+        lh = lw * lg.height() / max(1, lg.width())
+        l, t, r, b = safe_area(w, h, "reels" if h > w else "square" if h == w else "landscape")
+        if pos == "corner":
+            rect = QRectF(l, t * 0.55, lw, lh)
+        else:
+            rect = QRectF((w - lw) / 2, h * 0.30 - lh / 2, lw, lh)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(rect, lg)
+        p.end()
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    img.save(out, "PNG")
+
+
+def _trim(img):
+    """Crops transparent margins so logo sizing refers to the visible mark."""
+    from PySide6.QtGui import QImage
+    a = img.convertToFormat(QImage.Format_ARGB32)
+    w, h = a.width(), a.height()
+    xs, ys = [], []
+    step = max(1, min(w, h) // 200)
+    for y in range(0, h, step):
+        for x in range(0, w, step):
+            if (a.pixel(x, y) >> 24) & 0xFF > 10:
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return img
+    return a.copy(min(xs), min(ys), max(xs) - min(xs) + step, max(ys) - min(ys) + step)
 
 
 def render_card(style: Dict[str, Any], w: int, h: int, out: str, logo: str = "") -> None:

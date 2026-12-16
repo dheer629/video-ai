@@ -20,7 +20,7 @@ jobs:
       - name: Install
         run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Unit tests (simulated desktop + mock provider)
-        run: python -I -m pytest tests -q -p no:cacheprovider --ignore=tests/test_studio.py --ignore=tests/test_studio_ui.py
+        run: python -I -m pytest tests -q -p no:cacheprovider --ignore=tests/test_studio.py --ignore=tests/test_studio_ui.py --ignore=tests/test_director.py --ignore=tests/test_commons.py
       - name: Self-test (source)
         run: python -I app\main.py --selftest --user-dir "${{ runner.temp }}\vai"
       - name: Smoke test on the runner (UI Automation, capture, DPAPI, server)
@@ -82,12 +82,22 @@ jobs:
           "VIDEOSTUDIO_FFMPEG=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append
           & "$bin\ffmpeg.exe" -hide_banner -version | Select-Object -First 1
       - name: Studio tests (engine + window, real FFmpeg)
-        run: python -I -m pytest tests/test_studio.py tests/test_studio_ui.py -q -p no:cacheprovider
+        run: python -I -m pytest tests/test_studio.py tests/test_studio_ui.py tests/test_director.py tests/test_commons.py -q -p no:cacheprovider
       - name: Demo exports (property x3 formats, retail)
         run: python -I app\studio_demo.py --out samples
+      - name: Real-footage demo (Wikimedia Commons CC/PD clips, before vs after)
+        continue-on-error: true
+        run: python -I app\studio_demo.py --out samples_real --real
       - name: Contact sheet + window screenshot
         shell: pwsh
         run: |
+          if (Test-Path samples_real\real_after_director.mp4) {
+            Copy-Item samples_real\real_*.mp4, samples_real\credits.md, samples_real\demo_report.md -Destination samples\ -ErrorAction SilentlyContinue
+            Rename-Item samples\demo_report.md demo_report_synthetic.md -ErrorAction SilentlyContinue
+            Copy-Item samples_real\demo_report.md samples\demo_report_real.md -ErrorAction SilentlyContinue
+            & "$env:VIDEOSTUDIO_FFMPEG\ffmpeg.exe" -v error -y -i samples_real\real_after_director.mp4 -vf "select='eq(n\,15)+eq(n\,80)+eq(n\,150)+eq(n\,260)+eq(n\,380)+eq(n\,470)+eq(n\,580)',scale=270:480,tile=7x1" -frames:v 1 -fps_mode passthrough samples\real_after_contact_sheet.png
+            & "$env:VIDEOSTUDIO_FFMPEG\ffmpeg.exe" -v error -y -i samples_real\real_before_plain_template.mp4 -vf "select='eq(n\,15)+eq(n\,80)+eq(n\,150)+eq(n\,260)+eq(n\,380)+eq(n\,470)+eq(n\,580)',scale=270:480,tile=7x1" -frames:v 1 -fps_mode passthrough samples\real_before_contact_sheet.png
+          }
           & "$env:VIDEOSTUDIO_FFMPEG\ffmpeg.exe" -v error -y -i samples\property_vertical_1080.mp4 -vf "select='eq(n\,30)+eq(n\,150)+eq(n\,300)+eq(n\,450)+eq(n\,600)+eq(n\,750)+eq(n\,870)',scale=270:480,tile=7x1" -frames:v 1 -fps_mode passthrough samples\property_contact_sheet.png
           $env:QT_QPA_PLATFORM = "windows"
           python -I app\studio_main.py --root "$env:RUNNER_TEMP\vsgui" --demo property --screenshot samples\video_studio_window.png --no-worker

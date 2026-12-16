@@ -10,7 +10,7 @@ from .timeline import Crop, Item, Timeline, nid
 
 STYLES = {
     "property_tour": {"color": {"saturation": 1.03, "contrast": 1.02, "brightness": 0.0}, "transition": 8,
-                      "text": {"size": 64, "fg": "#FFFFFF", "bg": "#000000AA", "pos": "lower", "weight": 600},
+                      "text": {"size": 74, "fg": "#FFFFFF", "bg": "#000000B8", "pos": "lower", "weight": 600},
                       "crop": "contain_wide"},
     "product_promo": {"color": {"saturation": 1.10, "contrast": 1.06, "brightness": 0.0}, "transition": 5,
                       "text": {"size": 72, "fg": "#FFFFFF", "bg": "#9C2F17E6", "pos": "lower", "weight": 800},
@@ -31,6 +31,14 @@ PLANS = {
                    ("kitchen", 5, "{kitchen_label}", "mute"),
                    ("bedrooms", 6, "{bedroom_labels}", "mute"),
                    ("balcony_2", 4, None, "natural"),
+                   ("end_card", 3, "{cta}\n{contact}", "mute")]},
+    "travel_promo_20": {
+        "style": "property_tour", "seconds": 20, "report_missing": ["price"],
+        "scenes": [("hero", 3, "{headline}", "mute"),
+                   ("scene_1", 4, "{line_1}", "mute"),
+                   ("scene_2", 4, "{line_2}", "mute"),
+                   ("scene_3", 4, "{line_3}", "mute"),
+                   ("scene_4", 2, None, "mute"),
                    ("end_card", 3, "{cta}\n{contact}", "mute")]},
     "product_promo_15": {
         "style": "product_promo", "seconds": 15, "report_missing": ["price"],
@@ -71,6 +79,8 @@ def derived(facts: Dict[str, Any]) -> Dict[str, Any]:
     f["cta"] = facts.get("cta") or c.get("cta")
     # a phone number or URL must never wrap mid-way: non-breaking spaces inside it
     f["contact"] = c.get("route").replace(" ", "\u00a0") if c.get("route") else None
+    for n, ln in enumerate(facts.get("lines") or [], 1):
+        f["line_%d" % n] = ln
     benefits = facts.get("benefits") or []
     for n, b in enumerate(benefits[:2], 1):
         f["benefit_%d" % n] = b

@@ -24,6 +24,9 @@ PRESETS = {
     "vertical_2160": {"w": 2160, "h": 3840, "label": "Vertical 4K"},
 }
 LOUDNESS = {"I": -14.0, "TP": -1.0, "LRA": 11.0}
+XFADES = {"fade", "fadeblack", "smoothleft", "smoothright", "smoothup", "smoothdown", "slideleft", "slideright",
+          "slideup", "wipeleft", "circleopen", "dissolve", "hblur", "zoomin"}
+EASE = "pow(1-min(max((t-%s)/%s,0),1),3)"      # ease-out cubic: 1 at the start of the move, 0 at its end
 
 
 class Cancelled(Exception):
@@ -78,11 +81,46 @@ class Graph:
             self.filters.append("[%s]scale=%d:%d:force_original_aspect_ratio=decrease,setsar=1[%s]" % (b, W, H, fg))
             self.filters.append("[%s][%s]overlay=(W-w)/2:(H-h)/2[%s]" % (bg + "s", fg, out))
             return out
+        motion = (it.style or {}).get("motion") or {}
+        keys = c.keys or []
+        if motion or len(keys) > 1:
+            return self.kenburns(it, src, rot, motion, keys)
         z = max(1.0, float(c.zoom))
         sw, sh = int(W * z) // 2 * 2, int(H * z) // 2 * 2
         out = self.label("g")
         self.filters.append("[%s]%sscale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d:(iw-%d)*%.4f:(ih-%d)*%.4f,"
                             "setsar=1[%s]" % (src, rot, sw, sh, W, H, W, min(1, max(0, c.x)), H, min(1, max(0, c.y)), out))
+        return out
+
+    def kenburns(self, it: Item, src: str, rot: str, motion: Dict[str, Any], keys: List[Dict[str, float]]) -> str:
+        """Pan that follows the subject (per-frame crop position, piecewise-linear between analysis keys) and an eased
+        push-in / pull-back (zoompan). Worked at 2x size so the motion is sub-pixel smooth."""
+        W, H = self.tl.width, self.tl.height
+        U = 2
+        z0, z1 = float(motion.get("z0", 1.0)), float(motion.get("z1", 1.0))
+        slack = 1.0 + max(0.0, max(z0, z1) - 1.0) * 0.5 + 0.02
+        cw, ch = W * U, H * U
+        sw, sh = int(cw * slack) // 2 * 2, int(ch * slack) // 2 * 2
+        sp = float(it.speed or 1.0)
+
+        def piece(axis: str) -> str:
+            pts = [(float(k["t"]) / sp, float(k[axis])) for k in keys] or [(0.0, float(getattr(it.crop, axis)))]
+            if len(pts) == 1:
+                return "%.4f" % pts[0][1]
+            expr = "%.4f" % pts[-1][1]
+            for (t0, v0), (t1, v1) in reversed(list(zip(pts, pts[1:]))):
+                expr = "if(lt(t,%.3f),%.4f+(%.4f)*(t-%.3f)/%.3f,%s)" % (t1, v0, v1 - v0, t0, max(1e-3, t1 - t0), expr)
+            return expr
+        x = "max(0,min(iw-ow,(%s)*iw-ow/2))" % piece("x")
+        y = "max(0,min(ih-oh,(%s)*ih-oh/2))" % piece("y")
+        n = max(1, it.length - 1)
+        P = "min(on/%d,1)" % n
+        z = "%.4f+(%.4f)*%s*%s*(3-2*%s)" % (z0, z1 - z0, P, P, P)
+        out = self.label("g")
+        self.filters.append(
+            "[%s]%sscale=%d:%d:force_original_aspect_ratio=increase:flags=bicubic,crop=%d:%d:'%s':'%s',setsar=1,"
+            "zoompan=z='%s':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=%dx%d:fps=%s,setsar=1[%s]" % (
+                src, rot, sw, sh, cw, ch, x, y, z, W, H, self.tl.fps, out))
         return out
 
     def video_item(self, it: Item) -> str:
@@ -110,11 +148,26 @@ class Graph:
             pre = "[%d:v]setpts=PTS-STARTPTS" % k
         src = self.label("s")
         self.filters.append(pre + "[%s]" % src)
+        if it.kind == "clip" and (it.style or {}).get("stabilize"):
+            st_ = self.label("st")
+            self.filters.append("[%s]deshake=rx=32:ry=32:edge=mirror[%s]" % (src, st_))
+            src = st_
         g = self.geom(it, src) if it.kind in ("clip", "image") else src
         col = it.color or {}
-        chain = "eq=saturation=%.3f:contrast=%.3f:brightness=%.3f," % (col.get("saturation", 1), col.get("contrast", 1),
-                                                                     col.get("brightness", 0)) \
-            if it.kind in ("clip", "image") and col else ""
+        chain = ""
+        if it.kind in ("clip", "image") and col:
+            chain = "eq=saturation=%.3f:contrast=%.3f:brightness=%.3f:gamma=%.3f," % (
+                col.get("saturation", 1), col.get("contrast", 1), col.get("brightness", 0), col.get("gamma", 1.0))
+            gr = (it.style or {}).get("grade") or {}
+            if gr.get("curves"):
+                chain += "curves=all='%s'," % gr["curves"]
+            if gr.get("warmth"):
+                w_ = float(gr["warmth"])
+                chain += "colorbalance=rm=%.3f:bm=%.3f:rh=%.3f:bh=%.3f," % (w_, -w_, w_ / 2, -w_ / 2)
+            if gr.get("vignette"):
+                chain += "vignette=a=%.3f," % (0.3 + float(gr["vignette"]) * 1.4)
+            if gr.get("grain"):
+                chain += "noise=alls=%d:allf=t," % int(gr["grain"])
         fades = ""
         if it.fade_in:
             fades += "fade=t=in:st=0:d=%s," % _f(self.tl.secs(it.fade_in))
@@ -159,8 +212,10 @@ class Graph:
                 continue
             out = self.label("x")
             if ov > 0:
-                self.filters.append("[%s][%s]xfade=transition=fade:duration=%s:offset=%s[%s]" % (
-                    cur, v, _f(self.tl.secs(ov)), _f(self.tl.secs(cur_len - ov)), out))
+                tt = (it.style or {}).get("transition_type", "fade")
+                tt = tt if tt in XFADES else "fade"
+                self.filters.append("[%s][%s]xfade=transition=%s:duration=%s:offset=%s[%s]" % (
+                    cur, v, tt, _f(self.tl.secs(ov)), _f(self.tl.secs(cur_len - ov)), out))
                 cur_len += it.length - ov
             else:
                 self.filters.append("[%s][%s]concat=n=2:v=1:a=0[%s]" % (cur, v, out))
@@ -169,23 +224,69 @@ class Graph:
         return cur, cur_len
 
     # ---------------------------------------------------------------------------------- text
-    def overlay_text(self, base: str, text: str, style: Dict[str, Any], start: int, length: int,
-                     relative: bool = False) -> str:
+    def overlay_png(self, base: str, png: str, start: int, length: int, anim: str = "", fade: bool = True,
+                    opacity: float = 1.0) -> str:
+        """Full-frame transparent PNG over the video between start and start+length, with an entrance animation."""
         W, H = self.tl.width, self.tl.height
-        png = os.path.join(self.work, "text_%s.png" % textcards.key(text, style, W, H))
-        if not os.path.exists(png):
-            self.warnings += textcards.render_text(text, style, W, H, png)
         total = self.tl.secs(max(self.tl.length, start + length))
         k = self.inp(["-loop", "1", "-framerate", str(self.tl.fps), "-t", _f(total + 1), "-i", png])
         s, e = self.tl.secs(start), self.tl.secs(start + length)
-        fd = min(Fraction(1, 4), (e - s) / 4)
+        fd = min(Fraction(1, 4) if anim != "pop" else Fraction(1, 6), (e - s) / 4)
         t = self.label("t")
-        self.filters.append("[%d:v]format=rgba,fade=t=in:st=%s:d=%s:alpha=1,fade=t=out:st=%s:d=%s:alpha=1[%s]" % (
-            k, _f(s), _f(fd), _f(e - fd), _f(fd), t))
+        f = "[%d:v]format=rgba" % k
+        if opacity < 1:
+            f += ",colorchannelmixer=aa=%.3f" % opacity
+        if fade:
+            f += ",fade=t=in:st=%s:d=%s:alpha=1,fade=t=out:st=%s:d=%s:alpha=1" % (_f(s), _f(fd), _f(e - fd), _f(fd))
+        self.filters.append(f + "[%s]" % t)
+        y = "0"
+        if anim == "rise":
+            y = "%d*%s" % (int(H * 0.035), EASE % (_f(s), "0.55"))
+        elif anim == "pop":
+            y = "%d*%s" % (int(H * 0.02), EASE % (_f(s), "0.28"))
         out = self.label("o")
-        self.filters.append("[%s][%s]overlay=0:0:enable='between(t,%s,%s)':shortest=0:eof_action=pass[%s]" % (
-            base, t, _f(s), _f(e), out))
+        self.filters.append("[%s][%s]overlay=x=0:y='%s':enable='between(t,%s,%s)':shortest=0:eof_action=pass[%s]" % (
+            base, t, y, _f(s), _f(e), out))
         return out
+
+    def overlay_text(self, base: str, text: str, style: Dict[str, Any], start: int, length: int,
+                     relative: bool = False) -> str:
+        W, H = self.tl.width, self.tl.height
+        anim = style.get("anim", "")
+        if anim == "words" and len(text.split()) > 1 and length > 30:
+            # word-by-word reveal: each prefix is its own layer; the full line stays until the end
+            words = text.split()
+            dt = max(4, min(10, int(length * 0.45 / len(words))))
+            for i in range(1, len(words) + 1):
+                sub = " ".join(words[:i])
+                png = os.path.join(self.work, "text_%s.png" % textcards.key(sub, style, W, H, text))
+                if not os.path.exists(png):
+                    self.warnings += textcards.render_text(sub, style, W, H, png, layout_text=text)
+                s0 = start + (i - 1) * dt
+                ln = dt if i < len(words) else length - (i - 1) * dt
+                base = self.overlay_png(base, png, s0, ln, "rise" if i == 1 else "",
+                                        fade=False if 1 < i < len(words) else True)
+            return base
+        png = os.path.join(self.work, "text_%s.png" % textcards.key(text, style, W, H))
+        if not os.path.exists(png):
+            self.warnings += textcards.render_text(text, style, W, H, png)
+        return self.overlay_png(base, png, start, length, anim)
+
+    def overlay_logo(self, base: str, it: Item) -> str:
+        W, H = self.tl.width, self.tl.height
+        st = it.style or {}
+        png = os.path.join(self.work, "logo_%s.png" % textcards.key(st, W, H))
+        if not os.path.exists(png):
+            textcards.render_logo(st.get("png", ""), W, H, png, st.get("width", 0.5), st.get("pos", "upper"))
+        return self.overlay_png(base, png, it.start, it.length, st.get("anim", "pop"))
+
+    def watermark(self, base: str, wm: Dict[str, Any]) -> str:
+        W, H = self.tl.width, self.tl.height
+        png = os.path.join(self.work, "wm_%s.png" % textcards.key(wm, W, H))
+        if not os.path.exists(png):
+            textcards.render_logo(wm.get("png", ""), W, H, png, wm.get("width", 0.2), "corner")
+        return self.overlay_png(base, png, 0, int(wm.get("until") or self.tl.length), "", True,
+                                float(wm.get("opacity", 0.85)))
 
     # ---------------------------------------------------------------------------------- audio
     def audio(self, total: int) -> Optional[str]:
@@ -248,11 +349,16 @@ def build(tl: Timeline, assets: Dict[int, Dict[str, Any]], work: str, preview: b
     os.makedirs(work, exist_ok=True)
     g = Graph(tl, assets, work, preview)
     v, vlen = g.video_track()
+    wm = tl.meta.get("watermark")
+    if wm and wm.get("png") and os.path.exists(wm["png"]):
+        v = g.watermark(v, wm)
     for t in tl.tracks:
         if t.kind in ("overlay", "caption") and not t.muted:
             for it in sorted(t.items, key=lambda i: i.start):
                 if it.kind == "text" and it.text.strip():
                     v = g.overlay_text(v, it.text, it.style, it.start, it.length)
+                elif it.kind == "logo" and (it.style or {}).get("png") and os.path.exists(it.style["png"]):
+                    v = g.overlay_logo(v, it)
     if preview:
         pv = g.label("pv")
         g.filters.append("[%s]scale=%d:%d[%s]" % (v, tl.width // 2 // 2 * 2, tl.height // 2 // 2 * 2, pv))

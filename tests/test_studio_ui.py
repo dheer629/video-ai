@@ -27,7 +27,7 @@ def win(qtbot, tmp_path):
 def test_demo_edit_by_keyboard_and_export(win, qtbot):
     win.load_demo("retail")
     tl = win.timeline
-    assert win.tl.length == 450 and win.media.count() == 5
+    assert win.tl.length == 450 and win.media.count() >= 5
     tl.setFocus()
     qtbot.keyClick(tl, Qt.Key_Tab)                              # select first clip
     first = tl.selected()
@@ -70,3 +70,15 @@ def test_layout_reset_accessibility_and_versions(win):
     win.d_queue.hide()
     win.restoreState(win.default_state)
     assert win.d_queue.isVisible() or not win.isVisible()
+
+
+def test_assistant_dock_edits_and_reviews(win):
+    win.load_demo("retail")
+    size0 = [i.style["size"] for i in win.tl.track("overlay").items if i.kind == "text"][0]
+    win.assistant.send("bigger text")
+    size1 = [i.style["size"] for i in win.tl.track("overlay").items if i.kind == "text"][0]
+    assert size1 > size0
+    assert "Director review:" in win.assistant.score.text()
+    assert win.assistant.chat.count() == 2
+    win.assistant.send("undo")
+    assert [i.style["size"] for i in win.tl.track("overlay").items if i.kind == "text"][0] == size0

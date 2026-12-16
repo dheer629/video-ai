@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QPushButton, QSpinBox, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from .. import fixtures, render, templates
+from .. import assistant, director, fixtures, render, review, templates
 from ..core import Studio
 from ..timeline import Crop, Editor, Timeline
 from .timeline_widget import KEYS, TimelineWidget
@@ -259,6 +259,126 @@ def _open(path: str):
     QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
 
+class AssistantDock(QWidget):
+    """Chat with the editing assistant + the director's review with one-click fixes."""
+
+    def __init__(self, win: "MainWindow"):
+        super().__init__()
+        self.win = win
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 4, 4, 4)
+        self.score = QLabel("Director review: open a project")
+        self.score.setAccessibleName("Director review score")
+        f = self.score.font()
+        f.setBold(True)
+        self.score.setFont(f)
+        lay.addWidget(self.score)
+        self.issues = QListWidget()
+        self.issues.setAccessibleName("Review issues")
+        self.issues.setWordWrap(True)
+        self.issues.setMaximumHeight(130)
+        lay.addWidget(self.issues)
+        fix = QPushButton("Fix all")
+        fix.setToolTip("Apply every fix the review suggests (one undo step)")
+        fix.clicked.connect(lambda: self.send("fix everything"))
+        lay.addWidget(fix)
+        self.chat = QListWidget()
+        self.chat.setWordWrap(True)
+        self.chat.setAccessibleName("Assistant conversation")
+        lay.addWidget(self.chat, 1)
+        chips = QWidget()
+        cl = QVBoxLayout(chips)
+        cl.setContentsMargins(0, 0, 0, 0)
+        row = None
+        for n, sug in enumerate(assistant.SUGGESTIONS):
+            if n % 2 == 0:
+                row = QHBoxLayout()
+                cl.addLayout(row)
+            b = QPushButton(sug)
+            b.clicked.connect(lambda checked=False, t=sug: self.send(t))
+            row.addWidget(b)
+        lay.addWidget(chips)
+        from PySide6.QtWidgets import QLineEdit
+        self.input = QLineEdit()
+        self.input.setPlaceholderText("Ask for a change… e.g. 'start with the kitchen and make it 15 seconds'")
+        self.input.setAccessibleName("Ask the assistant")
+        self.input.returnPressed.connect(lambda: self.send(self.input.text()))
+        lay.addWidget(self.input)
+        mrow = QHBoxLayout()
+        self.model_lbl = QLabel()
+        mb = QPushButton("Local model…")
+        mb.clicked.connect(self.configure_model)
+        mrow.addWidget(self.model_lbl, 1)
+        mrow.addWidget(mb)
+        lay.addLayout(mrow)
+        self.update_model_label()
+
+    def model_cfg(self) -> Dict[str, Any]:
+        s = QSettings("VideoStudio", "VideoStudio")
+        return {"url": s.value("assistant_url", ""), "model": s.value("assistant_model", "")}
+
+    def update_model_label(self):
+        c = self.model_cfg()
+        self.model_lbl.setText("Model: %s" % (c["model"] + " (local)" if c["url"] else "built-in commands only"))
+
+    def configure_model(self):
+        from PySide6.QtWidgets import QInputDialog
+        c = self.model_cfg()
+        url, ok = QInputDialog.getText(self, "Local model", "OpenAI-compatible address on THIS PC\n(Ollama: "
+                                       "http://127.0.0.1:11434/v1, LM Studio: http://127.0.0.1:1234/v1). Empty = off:",
+                                       text=c["url"] or "http://127.0.0.1:11434/v1")
+        if not ok:
+            return
+        if url and not assistant.local_endpoint_ok(url):
+            QMessageBox.warning(self, APP_NAME, "Only a model running on this PC (127.0.0.1 / localhost) can be used.")
+            return
+        model, ok = QInputDialog.getText(self, "Local model", "Model name (e.g. qwen2.5:7b-instruct):",
+                                         text=c["model"] or "qwen2.5:7b-instruct")
+        if ok:
+            s = QSettings("VideoStudio", "VideoStudio")
+            s.setValue("assistant_url", url.strip())
+            s.setValue("assistant_model", model.strip())
+            self.update_model_label()
+
+    def say(self, who: str, text: str):
+        it = QListWidgetItem(("You: " if who == "you" else "Assistant: ") + text)
+        if who != "you":
+            it.setForeground(self.palette().highlight().color() if False else it.foreground())
+        self.chat.addItem(it)
+        self.chat.scrollToBottom()
+
+    def send(self, text: str):
+        text = (text or "").strip()
+        if not text or not self.win.ed:
+            return
+        self.input.clear()
+        self.say("you", text)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            ses = assistant.Session(self.win.studio, self.win.pid, self.win.ed)
+            r = assistant.handle(ses, text, self.model_cfg())
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.say("assistant", "\n".join(r["messages"]) + ("" if r["used"] in ("rules", "none") else "  [%s]" % r["used"]))
+        self.win.tl = self.win.ed.tl
+        self.win.refresh_timeline()
+        self.win.edited()
+        self.refresh_review()
+
+    def refresh_review(self):
+        self.issues.clear()
+        if not (self.win.pid and self.win.tl):
+            return
+        assets = {a["id"]: a for a in self.win.studio.lib.assets(self.win.pid)}
+        r = review.review(self.win.tl, assets, self.win.studio.lib.facts(self.win.pid))
+        self.score.setText("Director review: %d / 100  ·  %d shots, avg %.1f s" % (r["score"], r["shots"], r["avg_shot_s"]))
+        for x in r["issues"]:
+            self.issues.addItem("%s  %s" % ({"blocker": "⛔", "major": "▲", "minor": "•", "info": "ℹ"}[x["severity"]],
+                                            x["message"]))
+        if not r["issues"]:
+            self.issues.addItem("✓ Nothing to fix")
+
+
 class NewProjectDialog(QDialog):
     def __init__(self, parent, studio: Studio):
         super().__init__(parent)
@@ -330,6 +450,10 @@ class MainWindow(QMainWindow):
 
         self.queue = QueueView(self)
         self.d_queue = self._dock("Export queue", self.queue, Qt.BottomDockWidgetArea)
+        self.assistant = AssistantDock(self)
+        self.d_assist = self._dock("Assistant", self.assistant, Qt.RightDockWidgetArea)
+        self.tabifyDockWidget(self.d_props, self.d_assist)
+        self.d_assist.raise_()
         self.splitDockWidget(self.d_tl, self.d_queue, Qt.Horizontal)
         self.resizeDocks([self.d_tl, self.d_queue], [900, 460], Qt.Horizontal)
         self.resizeDocks([self.d_media, self.d_props], [280, 300], Qt.Horizontal)
@@ -395,7 +519,7 @@ class MainWindow(QMainWindow):
         th = v.addMenu("&Theme")
         for name in ("System", "Light", "Dark"):
             act(th, name, lambda checked=False, n=name: apply_theme(QApplication.instance(), n))
-        for d in (self.d_media, self.d_props, self.d_tl, self.d_queue):
+        for d in (self.d_media, self.d_props, self.d_assist, self.d_tl, self.d_queue):
             v.addAction(d.toggleViewAction())
         demo = self.menuBar().addMenu("&Demo")
         act(demo, "Property tour — Pune (8 clips)", lambda: self.load_demo("property"))
@@ -453,9 +577,13 @@ class MainWindow(QMainWindow):
         if self.ed:
             self.timeline.set_timeline(self.ed, assets)
         self.props.show_item(None)
+        if hasattr(self, "assistant"):
+            self.assistant.refresh_review()
 
     def edited(self):
         self.timeline.update()
+        if hasattr(self, "assistant") and self.tl is not None and self.ed is not None:
+            self.tl = self.ed.tl
         self.preview.state.setText("Preview out of date — press Update preview")
 
     def save(self, note: str = "saved") -> Optional[int]:
@@ -524,16 +652,16 @@ class MainWindow(QMainWindow):
             self.generate_draft(plan["plan"], plan["format"])
 
     def generate_draft(self, plan: str, fmt: str):
-        facts = self.studio.lib.facts(self.pid)
-        r = self.studio.db.one("SELECT brand_id FROM projects WHERE id=?", (self.pid,))
-        brand = self.studio.lib.brand_data(r["brand_id"]) if r and r["brand_id"] else {}
-        assets = self.studio.lib.assets(self.pid)
-        music = next((a for a in assets if a["kind"] == "audio" and a["status"] == "ok"), None)
-        new = templates.draft(plan, facts, assets, brand, fmt, music)
+        """Director draft: analysed footage, best moments, motion, beat-cut, grade, animated text, sound design."""
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            new = director.build(self.studio, self.pid, plan, fmt)
+        finally:
+            QApplication.restoreOverrideCursor()
         from ..timeline import regenerate
         self.tl = regenerate(self.tl, new) if self.tl else new
         self.ed = Editor(self.tl)
-        self.save("generated draft")
+        self.save("director draft")
         self.refresh_timeline()
         if new.meta.get("guard"):
             QMessageBox.warning(self, APP_NAME, "Text needing review:\n\n" + "\n".join(new.meta["guard"]))
